@@ -2,12 +2,21 @@
 
 from __future__ import annotations
 
+import copy
+from pathlib import Path
+
 import pytest
 
+import docflow.content_schemas as cs_pkg
 from docflow.codecs import codec_for
 from docflow.codecs.table_schema import TableSchemaCodec, grammar, ids
+from docflow.content_schemas import load_yaml_schema
 
 CODEC = TableSchemaCodec()
+
+#: Le schéma `table-schema` de référence, tel qu'il est stocké (seed F11).
+_SEEDS = Path(cs_pkg.__file__).parent / "seeds"
+STORED = load_yaml_schema((_SEEDS / "table_schema.yaml").read_text())
 
 VALID = """
 name: commande
@@ -54,6 +63,40 @@ def test_le_codec_sait_lire_les_references() -> None:
 
 def test_un_schema_valide_ne_produit_aucune_erreur() -> None:
     assert CODEC.validate(VALID) == []
+
+
+# ── Validation : le vocabulaire vient du schéma STOCKÉ (F11 — Task 6) ─────────
+
+
+def test_le_vocabulaire_de_type_vient_du_schema_stocke() -> None:
+    """Retirer `uuid` de l'enum du schéma stocké le rend inconnu : le vocab est de la donnée."""
+    restricted = copy.deepcopy(STORED)
+    restricted["properties"]["fields"]["items"]["properties"]["type"]["enum"] = ["string"]
+    content = "name: t\nfields:\n  - name: c\n    type: uuid\n"
+    assert [e.code for e in CODEC.validate(content, stored_schema=restricted)] == ["unknown_type"]
+    # Avec le vocabulaire stocké complet (qui contient uuid), le même doc est valide.
+    assert CODEC.validate(content, stored_schema=STORED) == []
+
+
+def test_la_cardinalite_vient_du_schema_stocke() -> None:
+    restricted = copy.deepcopy(STORED)
+    rels = restricted["properties"]["docflow.relations"]["items"]["properties"]
+    rels["cardinality"]["enum"] = ["one-to-one"]
+    # VALID porte une cardinalité many-to-one : hors du vocab restreint.
+    assert any(e.code == "unknown_cardinality" for e in CODEC.validate(VALID, stored_schema=restricted))
+
+
+def test_fallback_sans_schema_conserve_le_vocab_actuel() -> None:
+    """Sans schéma injecté, le codec garde son vocabulaire câblé (pas de [] fail-soft)."""
+    assert CODEC.validate(VALID) == []
+    assert CODEC.validate("name: t\nfields:\n  - name: c\n    type: uuid\n") == []
+
+
+def test_lecture_fail_soft_d_un_type_hors_vocab() -> None:
+    """Un document hérité portant un type hors enum se LIT quand même (jamais de refus en lecture)."""
+    content = "name: hérité\ndescription: vieux doc\nfields:\n  - name: c\n    type: legacy_physique\n"
+    assert CODEC.parse(content)["name"] == "hérité"
+    assert "vieux doc" in CODEC.to_plain_text(content)
 
 
 # ── Validation : types logiques, jamais physiques ────────────────────────────

@@ -40,16 +40,16 @@ def _check_name(value: Any, path: str, errors: list[CodecError]) -> None:
         )
 
 
-def _check_type(value: Any, path: str, errors: list[CodecError]) -> None:
+def _check_type(
+    value: Any, path: str, errors: list[CodecError], field_types: tuple[str, ...]
+) -> None:
     if value is None:
-        errors.append(_err(path, "`type` est obligatoire.", "missing_type", grammar.FIELD_TYPES))
+        errors.append(_err(path, "`type` est obligatoire.", "missing_type", field_types))
         return
     if not isinstance(value, str):
-        errors.append(
-            _err(path, "`type` doit être une chaîne.", "invalid_type", grammar.FIELD_TYPES)
-        )
+        errors.append(_err(path, "`type` doit être une chaîne.", "invalid_type", field_types))
         return
-    if value in grammar.FIELD_TYPES:
+    if value in field_types:
         return
 
     # Refus PÉDAGOGIQUE : un type physique est une erreur fréquente et le
@@ -67,16 +67,16 @@ def _check_type(value: Any, path: str, errors: list[CodecError]) -> None:
                 f"donnée est, pas comment un SGBD la range : utiliser "
                 f"« {suggestion} ».",
                 "physical_type",
-                grammar.FIELD_TYPES,
+                field_types,
             )
         )
     else:
-        errors.append(
-            _err(path, f"type inconnu : « {value} ».", "unknown_type", grammar.FIELD_TYPES)
-        )
+        errors.append(_err(path, f"type inconnu : « {value} ».", "unknown_type", field_types))
 
 
-def _check_fields(schema: dict[str, Any], errors: list[CodecError]) -> set[str]:
+def _check_fields(
+    schema: dict[str, Any], errors: list[CodecError], field_types: tuple[str, ...]
+) -> set[str]:
     """Valide `fields` et retourne les noms de champs reconnus."""
     raw = schema.get("fields")
     if raw is None:
@@ -94,7 +94,7 @@ def _check_fields(schema: dict[str, Any], errors: list[CodecError]) -> set[str]:
             errors.append(_err(path, "un champ doit être un objet.", "invalid_field"))
             continue
         _check_name(field.get("name"), f"{path}.name", errors)
-        _check_type(field.get("type"), f"{path}.type", errors)
+        _check_type(field.get("type"), f"{path}.type", errors, field_types)
 
         name = field.get("name")
         if isinstance(name, str):
@@ -184,7 +184,12 @@ def _check_relation_side(
         )
 
 
-def _check_relations(schema: dict[str, Any], names: set[str], errors: list[CodecError]) -> None:
+def _check_relations(
+    schema: dict[str, Any],
+    names: set[str],
+    errors: list[CodecError],
+    cardinalities: tuple[str, ...],
+) -> None:
     raw = schema.get(grammar.RELATIONS_KEY)
     if raw is None:
         return
@@ -211,16 +216,16 @@ def _check_relations(schema: dict[str, Any], names: set[str], errors: list[Codec
                     f"{path}.cardinality",
                     "`cardinality` est obligatoire.",
                     "missing_cardinality",
-                    grammar.CARDINALITIES,
+                    cardinalities,
                 )
             )
-        elif cardinality not in grammar.CARDINALITIES:
+        elif cardinality not in cardinalities:
             errors.append(
                 _err(
                     f"{path}.cardinality",
                     f"cardinalité inconnue : « {cardinality} ».",
                     "unknown_cardinality",
-                    grammar.CARDINALITIES,
+                    cardinalities,
                 )
             )
 
@@ -228,8 +233,18 @@ def _check_relations(schema: dict[str, Any], names: set[str], errors: list[Codec
         _check_relation_side(rel.get("to"), f"{path}.to", names, errors, local=False)
 
 
-def validate_schema(schema: Any) -> list[CodecError]:
-    """Toutes les erreurs du schéma. Liste vide = contenu acceptable."""
+def validate_schema(
+    schema: Any,
+    *,
+    field_types: tuple[str, ...] = grammar.FIELD_TYPES,
+    cardinalities: tuple[str, ...] = grammar.CARDINALITIES,
+) -> list[CodecError]:
+    """Toutes les erreurs du schéma. Liste vide = contenu acceptable.
+
+    `field_types` / `cardinalities` portent le vocabulaire énumérable. Par défaut
+    ils viennent de `grammar` (fallback) ; la frontière de validation les dérive
+    du content schema stocké (F11) pour que ce vocabulaire soit de la DONNÉE.
+    """
     if schema is None:
         return [_err("", "le document est vide.", "empty_content")]
     if not isinstance(schema, dict):
@@ -237,7 +252,7 @@ def validate_schema(schema: Any) -> list[CodecError]:
 
     errors: list[CodecError] = []
     _check_name(schema.get("name"), "name", errors)
-    names = _check_fields(schema, errors)
+    names = _check_fields(schema, errors, field_types)
     _check_primary_key(schema, names, errors)
-    _check_relations(schema, names, errors)
+    _check_relations(schema, names, errors, cardinalities)
     return errors

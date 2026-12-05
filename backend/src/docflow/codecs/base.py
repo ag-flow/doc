@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import ClassVar
+from typing import Any, ClassVar
 
 
 @dataclass(frozen=True)
@@ -91,6 +91,14 @@ class ContentCodec[M](ABC):
     #: données. Un codec opaque laisse donc les références existantes INTACTES.
     extracts_references: ClassVar[bool] = True
 
+    #: Le codec valide son contenu contre un *content schema* stocké (F11).
+    #:
+    #: ``True`` = la frontière de validation (`documents.content_validation`)
+    #: charge le schéma de ce type de contenu et le passe à ``validate`` ; le
+    #: codec en dérive son vocabulaire (ex. les types/cardinalités autorisés)
+    #: plutôt que de le câbler en dur. ``False`` = aucun chargement, aucun coût.
+    uses_content_schema: ClassVar[bool] = False
+
     @abstractmethod
     def parse(self, content: str | None) -> M:
         """Contenu brut → modèle canonique. Ne lève pas : fail-soft."""
@@ -130,8 +138,14 @@ class ContentCodec[M](ABC):
         """
         return content or ""
 
-    def validate(self, content: str | None) -> list[CodecError]:
+    def validate(
+        self, content: str | None, *, stored_schema: dict[str, Any] | None = None
+    ) -> list[CodecError]:
         """Erreurs empêchant d'ACCEPTER ce contenu. Vide = contenu valide.
+
+        ``stored_schema`` (F11) est le JSON Schema stocké pour ce type de contenu,
+        passé par la frontière de validation quand ``uses_content_schema`` est vrai.
+        Les codecs qui n'en ont pas l'usage l'ignorent.
 
         Séparé de ``parse`` à dessein, parce que lecture et écriture n'ont pas
         les mêmes exigences :

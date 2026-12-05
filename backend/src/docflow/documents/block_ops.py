@@ -372,7 +372,7 @@ async def create_document_in_block(
 
             # Appliquer le content_template du type (DOC-14 #1)
             initial_content = await compute_initial_content(conn, ft_id, body.title)
-            ensure_valid(codec_for(body.content_type), initial_content)
+            await ensure_valid(conn, codec_for(body.content_type), initial_content)
             await insert_document_version(conn, doc_id, 1, body.title, initial_content)
             # Un template de contenu peut porter des références d'artefacts ou de
             # documents ([[doc]]) : les tracer dès la création pour que le

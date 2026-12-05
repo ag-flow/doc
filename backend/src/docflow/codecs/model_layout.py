@@ -79,7 +79,9 @@ class ModelLayoutCodec(ContentCodec[dict[str, Any]]):
 
     # ── Écriture ──────────────────────────────────────────────────────────────
 
-    def validate(self, content: str | None) -> list[CodecError]:
+    def validate(
+        self, content: str | None, *, stored_schema: dict[str, Any] | None = None
+    ) -> list[CodecError]:
         if content is None or not content.strip():
             # Un modèle qui vient de naître n'a pas encore de mise en page :
             # c'est un état normal, pas une erreur.

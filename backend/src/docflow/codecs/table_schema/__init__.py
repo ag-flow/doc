@@ -21,10 +21,39 @@ CONTENT_TYPE = "table-schema"
 _DOC_REF = re.compile(r"docflow://doc/([0-9a-fA-F-]{36})")
 
 
+def _enum_at(schema: dict[str, Any], entry_key: str, prop: str) -> tuple[str, ...] | None:
+    """Enum de `properties.<entry_key>.items.properties.<prop>` dans un schéma stocké.
+
+    Tolérant : toute forme inattendue renvoie None (on retombera sur le câblé),
+    jamais d'exception — un schéma mal formé ne doit pas provoquer de 500.
+    """
+    try:
+        node = schema["properties"][entry_key]["items"]["properties"][prop]["enum"]
+    except (KeyError, TypeError):
+        return None
+    if isinstance(node, list) and all(isinstance(v, str) for v in node):
+        return tuple(node)
+    return None
+
+
+def _vocab_from(stored_schema: dict[str, Any] | None) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """(types de champ, cardinalités) : du schéma stocké si possible, sinon de `grammar`."""
+    if not isinstance(stored_schema, dict):
+        return grammar.FIELD_TYPES, grammar.CARDINALITIES
+    field_types = _enum_at(stored_schema, "fields", "type") or grammar.FIELD_TYPES
+    cardinalities = (
+        _enum_at(stored_schema, grammar.RELATIONS_KEY, "cardinality") or grammar.CARDINALITIES
+    )
+    return field_types, cardinalities
+
+
 class TableSchemaCodec(ContentCodec[dict[str, Any]]):
     """Codec `table-schema`. Le modèle canonique est le schéma désérialisé."""
 
     content_type = CONTENT_TYPE
+    #: La validation lit son vocabulaire (types, cardinalités) dans le schéma
+    #: stocké (F11) : la frontière de validation le charge et le passe à `validate`.
+    uses_content_schema = True
 
     # ── Lecture (fail-soft) ───────────────────────────────────────────────────
 
@@ -95,8 +124,15 @@ class TableSchemaCodec(ContentCodec[dict[str, Any]]):
 
     # ── Écriture ──────────────────────────────────────────────────────────────
 
-    def validate(self, content: str | None) -> list[CodecError]:
-        """Toutes les erreurs empêchant d'accepter ce contenu."""
+    def validate(
+        self, content: str | None, *, stored_schema: dict[str, Any] | None = None
+    ) -> list[CodecError]:
+        """Toutes les erreurs empêchant d'accepter ce contenu.
+
+        Le vocabulaire énumérable (types de champ, cardinalités) est dérivé du
+        `stored_schema` quand il est fourni (F11) ; à défaut, on retombe sur le
+        vocabulaire câblé de `grammar` — jamais de refus en bloc faute de schéma.
+        """
         try:
             loaded = yaml_io.load(content)
         except yaml_io.YamlSyntaxError as exc:
@@ -108,7 +144,8 @@ class TableSchemaCodec(ContentCodec[dict[str, Any]]):
                     doc=grammar.GRAMMAR_DOC,
                 )
             ]
-        return validate_schema(loaded)
+        field_types, cardinalities = _vocab_from(stored_schema)
+        return validate_schema(loaded, field_types=field_types, cardinalities=cardinalities)
 
     def canonicalize(self, content: str | None) -> str:
         """Contenu → forme canonique, identifiants stables alloués.

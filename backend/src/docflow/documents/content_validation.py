@@ -13,9 +13,11 @@ from __future__ import annotations
 
 from typing import Any
 
+import asyncpg
 from fastapi import HTTPException
 
 from docflow.codecs import CodecError, ContentCodec
+from docflow.content_schemas.store import get_schema_for_content_type
 
 #: Le contenu n'a même pas pu être lu (YAML cassé, JSON tronqué…).
 CONTENT_UNPARSEABLE = "content_unparseable"
@@ -34,15 +36,28 @@ def _issue(error: CodecError) -> dict[str, Any]:
     return issue
 
 
-def ensure_valid(codec: ContentCodec[Any], content: str | None) -> None:
+async def ensure_valid(
+    conn: asyncpg.Connection, codec: ContentCodec[Any], content: str | None
+) -> None:
     """Lève un 422 structuré si le codec refuse ce contenu.
+
+    Quand le codec déclare `uses_content_schema` (F11), on charge d'abord le
+    content schema stocké de son type et on le lui passe : son vocabulaire
+    (types, cardinalités) devient ainsi de la donnée administrable plutôt qu'une
+    constante câblée. Aucun schéma stocké → le codec retombe sur son câblé ; la
+    validation n'est jamais désactivée (fail closed).
 
     Le corps du refus porte **toutes** les erreurs d'un coup (`issues`), chacune
     avec son `path` et, le cas échéant, le vocabulaire `allowed` — de quoi
     corriger en une passe plutôt qu'en autant d'allers-retours qu'il y a de
     fautes. `doc` pointe l'article de grammaire.
     """
-    errors = codec.validate(content)
+    stored_schema: dict[str, Any] | None = None
+    if codec.uses_content_schema:
+        schema = await get_schema_for_content_type(conn, codec.content_type)
+        stored_schema = schema.root if schema else None
+
+    errors = codec.validate(content, stored_schema=stored_schema)
     if not errors:
         return
 
