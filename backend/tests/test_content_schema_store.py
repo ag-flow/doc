@@ -95,6 +95,40 @@ async def test_upsert_binds_to_functional_type(
     assert cs.root["type"] == "object"
 
 
+_BREAKING_YAML = """\
+$schema: https://json-schema.org/draft/2020-12/schema
+type: object
+required:
+  - name
+  - extra
+properties:
+  name:
+    type: string
+  extra:
+    type: string
+"""
+
+
+async def test_upsert_rejects_breaking_change_with_409(db_pool: asyncpg.Pool) -> None:
+    async with db_pool.acquire() as conn:
+        await upsert_schema(
+            conn,
+            content_type="breakme",
+            functional_type_ref=None,
+            yaml_source=_VALID_YAML,
+            draft="2020-12",
+        )
+        with pytest.raises(HTTPException) as exc:
+            await upsert_schema(
+                conn,
+                content_type="breakme",
+                functional_type_ref=None,
+                yaml_source=_BREAKING_YAML,  # `extra` devient requis sans défaut
+                draft="2020-12",
+            )
+    assert exc.value.status_code == 409
+
+
 async def test_upsert_rejects_schema_outside_subset(db_pool: asyncpg.Pool) -> None:
     with pytest.raises(HTTPException) as exc:
         async with db_pool.acquire() as conn:

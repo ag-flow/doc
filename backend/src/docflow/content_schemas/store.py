@@ -16,6 +16,7 @@ from typing import Any
 import asyncpg
 from fastapi import HTTPException
 
+from docflow.content_schemas.compat import check_retro_compat
 from docflow.content_schemas.model import ContentSchema
 from docflow.content_schemas.subset import check_subset
 from docflow.content_schemas.yaml_io import load_yaml_schema
@@ -68,6 +69,23 @@ def _reject_outside_subset(errors: list[Any]) -> None:
     )
 
 
+def _reject_if_breaking(old_raw: Any, new_root: dict[str, Any]) -> None:
+    """Refuse (409) une évolution cassante vis-à-vis du schéma déjà en place."""
+    old_root = json.loads(old_raw) if isinstance(old_raw, str) else old_raw
+    breaking = check_retro_compat(old_root, new_root)
+    if breaking:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "schema_breaking_change",
+                "message": f"évolution cassante refusée ({len(breaking)} rupture(s))",
+                "issues": [
+                    {"path": e.path, "code": e.code, "message": e.message} for e in breaking
+                ],
+            },
+        )
+
+
 async def upsert_schema(
     conn: asyncpg.Connection,
     *,
@@ -103,6 +121,7 @@ async def upsert_schema(
                 draft,
             )
             return new_id
+        _reject_if_breaking(existing["json_schema"], root)
         await conn.execute(
             "UPDATE content_schema SET content_type = $2, yaml_source = $3, "
             "json_schema = $4::jsonb, draft = $5, schema_version = schema_version + 1 "
