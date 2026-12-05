@@ -12,6 +12,10 @@ Le choix physique appartient à l'implémentation, pas au modèle.
 
 from __future__ import annotations
 
+from pathlib import Path
+
+from docflow.content_schemas.yaml_io import load_yaml_schema
+
 #: Préfixe des extensions docflow (voir en-tête).
 NS = "docflow."
 
@@ -25,31 +29,29 @@ RELATIONS_KEY = f"{NS}relations"
 #: « 5.8 Grammaire table-schema », bloc Documentation du workspace docflow.
 GRAMMAR_DOC = "docflow://doc/e29576c2-eaf7-4cc4-844c-b5db356f9dc7"
 
-#: Types LOGIQUES acceptés. Sous-ensemble curaté de Table Schema, plus `uuid`
-#: (omniprésent dans docflow) et `text` (distinction long/court, utile au MLD).
-FIELD_TYPES: tuple[str, ...] = (
-    "string",
-    "text",
-    "integer",
-    "number",
-    "boolean",
-    "date",
-    "time",
-    "datetime",
-    "duration",
-    "uuid",
-    "object",
-    "array",
-    "any",
-)
+# ── Vocabulaire énumérable : DE LA DONNÉE, une seule source (F11 — Task 7) ─────
+# Les types logiques et les cardinalités ne sont plus câblés ici : ils sont lus
+# dans le content schema `table-schema` de référence (le seed, source unique).
+# Le schéma STOCKÉ en base fait foi à la validation (cf. content_validation →
+# codec.validate) ; ces constantes n'en sont que le FALLBACK, dérivé du même
+# artefact pour qu'il n'existe aucune seconde liste à maintenir.
+
+#: Schéma `table-schema` de référence, à la racine du paquet.
+_SEED_SCHEMA_PATH = Path(__file__).parents[2] / "content_schemas" / "seeds" / "table_schema.yaml"
+
+
+def _seed_enum(entry_key: str, prop: str) -> tuple[str, ...]:
+    """Enum de `properties.<entry_key>.items.properties.<prop>` dans le seed."""
+    schema = load_yaml_schema(_SEED_SCHEMA_PATH.read_text())
+    enum = schema["properties"][entry_key]["items"]["properties"][prop]["enum"]
+    return tuple(enum)
+
+
+#: Types LOGIQUES acceptés (sous-ensemble curaté de Table Schema + `uuid`/`text`).
+FIELD_TYPES: tuple[str, ...] = _seed_enum("fields", "type")
 
 #: Cardinalités d'une relation.
-CARDINALITIES: tuple[str, ...] = (
-    "one-to-one",
-    "one-to-many",
-    "many-to-one",
-    "many-to-many",
-)
+CARDINALITIES: tuple[str, ...] = _seed_enum(f"{NS}relations", "cardinality")
 
 #: Types physiques fréquemment écrits par réflexe, et leur équivalent logique.
 #: Sert à produire un refus PÉDAGOGIQUE plutôt qu'un simple « type inconnu ».

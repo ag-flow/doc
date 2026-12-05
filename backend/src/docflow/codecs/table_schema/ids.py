@@ -17,6 +17,8 @@ from __future__ import annotations
 import re
 import uuid
 
+from docflow.codecs.table_schema import grammar
+
 #: Préfixes : lisibles dans un diff, et suffisants pour savoir ce qu'on regarde.
 FIELD_PREFIX = "fld_"
 RELATION_PREFIX = "rel_"
@@ -55,7 +57,9 @@ def collect_existing(schema: dict[str, object], id_key: str) -> set[str]:
     et sera signalé par la validation.
     """
     taken: set[str] = set()
-    for key in ("fields", "docflow.relations"):
+    # La clé des relations vient de la constante, pas d'un littéral : l'extension
+    # docflow est nommée à un seul endroit (symétrie avec `id_key`, paramétré).
+    for key in ("fields", grammar.RELATIONS_KEY):
         entries = schema.get(key)
         if not isinstance(entries, list):
             continue

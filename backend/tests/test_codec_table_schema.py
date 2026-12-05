@@ -83,7 +83,9 @@ def test_la_cardinalite_vient_du_schema_stocke() -> None:
     rels = restricted["properties"]["docflow.relations"]["items"]["properties"]
     rels["cardinality"]["enum"] = ["one-to-one"]
     # VALID porte une cardinalité many-to-one : hors du vocab restreint.
-    assert any(e.code == "unknown_cardinality" for e in CODEC.validate(VALID, stored_schema=restricted))
+    assert any(
+        e.code == "unknown_cardinality" for e in CODEC.validate(VALID, stored_schema=restricted)
+    )
 
 
 def test_fallback_sans_schema_conserve_le_vocab_actuel() -> None:
@@ -93,10 +95,33 @@ def test_fallback_sans_schema_conserve_le_vocab_actuel() -> None:
 
 
 def test_lecture_fail_soft_d_un_type_hors_vocab() -> None:
-    """Un document hérité portant un type hors enum se LIT quand même (jamais de refus en lecture)."""
-    content = "name: hérité\ndescription: vieux doc\nfields:\n  - name: c\n    type: legacy_physique\n"
+    """Un document hérité au type hors enum se LIT quand même (jamais de refus en lecture)."""
+    content = (
+        "name: hérité\ndescription: vieux doc\nfields:\n  - name: c\n    type: legacy_physique\n"
+    )
     assert CODEC.parse(content)["name"] == "hérité"
     assert "vieux doc" in CODEC.to_plain_text(content)
+
+
+# ── Le vocabulaire câblé est DÉRIVÉ du seed — une seule source (F11 — Task 7) ─
+
+
+def test_grammar_field_types_derives_du_seed() -> None:
+    """grammar.FIELD_TYPES n'est plus un littéral : c'est une vue du seed stocké."""
+    seed_types = tuple(STORED["properties"]["fields"]["items"]["properties"]["type"]["enum"])
+    assert grammar.FIELD_TYPES == seed_types
+
+
+def test_grammar_cardinalities_derive_du_seed() -> None:
+    rels = STORED["properties"]["docflow.relations"]["items"]["properties"]
+    assert grammar.CARDINALITIES == tuple(rels["cardinality"]["enum"])
+
+
+def test_collect_existing_reconnait_les_ids_de_relation() -> None:
+    """La clé des relations vient de la constante (asymétrie du ticket corrigée)."""
+    rid = ids.RELATION_PREFIX + "0123456789ab"
+    schema = {"fields": [], grammar.RELATIONS_KEY: [{grammar.ID_KEY: rid}]}
+    assert rid in ids.collect_existing(schema, grammar.ID_KEY)
 
 
 # ── Validation : types logiques, jamais physiques ────────────────────────────
@@ -104,8 +129,14 @@ def test_lecture_fail_soft_d_un_type_hors_vocab() -> None:
 
 @pytest.mark.parametrize(
     ("physique", "attendu"),
-    [("varchar(255)", "string"), ("int", "integer"), ("timestamptz", "datetime"),
-     ("numeric(10,2)", "number"), ("bool", "boolean"), ("jsonb", "object")],
+    [
+        ("varchar(255)", "string"),
+        ("int", "integer"),
+        ("timestamptz", "datetime"),
+        ("numeric(10,2)", "number"),
+        ("bool", "boolean"),
+        ("jsonb", "object"),
+    ],
 )
 def test_un_type_physique_est_refuse_avec_son_equivalent_logique(
     physique: str, attendu: str
