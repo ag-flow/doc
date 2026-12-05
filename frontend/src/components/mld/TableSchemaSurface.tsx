@@ -36,14 +36,10 @@ import type {
 import type { TableSchema, TableSchemaField, TableSchemaRelation } from '../../lib/mld/adapter'
 import type { EntityCandidate } from '../../lib/mld/candidates'
 import { useEntityCandidates } from './useEntityCandidates'
+import { useContentSchemaVocab } from './useContentSchemaVocab'
+import { TABLE_SCHEMA_CONTENT_TYPE } from '../../lib/contentSurfaces/tableSchema'
 import { MarkdownEditor } from '../MarkdownEditor'
 import { MarkdownViewer } from '../MarkdownViewer'
-
-/** Vocabulaire logique servi par le codec (cf. article 5.8). */
-const FIELD_TYPES = [
-  'string', 'text', 'integer', 'number', 'boolean',
-  'date', 'time', 'datetime', 'duration', 'uuid', 'object', 'array', 'any',
-] as const
 
 function safeParse(raw: string | null | undefined): TableSchema {
   if (!raw?.trim()) return {}
@@ -58,15 +54,18 @@ function fieldsOf(schema: TableSchema): TableSchemaField[] {
   return Array.isArray(schema.fields) ? schema.fields : []
 }
 
+/** Clé STRUCTURELLE de l'array des relations (extension docflow) — pas du vocabulaire :
+ *  c'est sous cette propriété que vit la liste, pas une valeur énumérable. */
 const RELATIONS_KEY = 'docflow.relations' as const
 
-/** Cardinalités servies par le codec, avec leur lecture en clair. */
-const CARDINALITIES = [
-  { value: 'many-to-one', hint: 'n → 1' },
-  { value: 'one-to-many', hint: '1 → n' },
-  { value: 'one-to-one', hint: '1 → 1' },
-  { value: 'many-to-many', hint: 'n → n' },
-] as const
+/** Lecture en clair d'une cardinalité. Décor d'UI (pas dans le schéma) : une
+ *  valeur sans entrée s'affiche telle quelle. */
+const CARDINALITY_HINTS: Record<string, string> = {
+  'many-to-one': 'n → 1',
+  'one-to-many': '1 → n',
+  'one-to-one': '1 → 1',
+  'many-to-many': 'n → n',
+}
 
 function relationsOf(schema: TableSchema): TableSchemaRelation[] {
   const rels = schema[RELATIONS_KEY]
@@ -147,7 +146,7 @@ interface GridProps {
   candidates?: EntityCandidate[]
 }
 
-function FieldGrid({ schema, onChange }: GridProps) {
+function FieldGrid({ schema, onChange, fieldTypes }: GridProps & { fieldTypes: readonly string[] }) {
   const { t } = useTranslation()
   const fields = fieldsOf(schema)
   const readOnly = !onChange
@@ -197,7 +196,7 @@ function FieldGrid({ schema, onChange }: GridProps) {
                   onChange={(e) => patch(i, { type: e.target.value })}
                   className="w-full bg-transparent font-mono outline-none"
                 >
-                  {FIELD_TYPES.map((type) => (
+                  {fieldTypes.map((type) => (
                     <option key={type} value={type}>{type}</option>
                   ))}
                 </select>
@@ -243,7 +242,12 @@ function FieldGrid({ schema, onChange }: GridProps) {
  * `docflow.id` n'est jamais exposé ni touché — c'est lui qui rattache les coudes
  * persistés du diagramme à la relation.
  */
-function RelationGrid({ schema, onChange, candidates = [] }: GridProps) {
+function RelationGrid({
+  schema,
+  onChange,
+  candidates = [],
+  cardinalities,
+}: GridProps & { cardinalities: readonly string[] }) {
   const { t } = useTranslation()
   const relations = relationsOf(schema)
   const readOnly = !onChange
@@ -313,9 +317,9 @@ function RelationGrid({ schema, onChange, candidates = [] }: GridProps) {
             onChange={(e) => patch(i, { cardinality: e.target.value })}
             className="bg-transparent font-mono outline-none"
           >
-            {CARDINALITIES.map((c) => (
-              <option key={c.value} value={c.value}>
-                {c.hint}
+            {cardinalities.map((c) => (
+              <option key={c} value={c}>
+                {CARDINALITY_HINTS[c] ?? c}
               </option>
             ))}
           </select>
@@ -414,9 +418,11 @@ interface EntityViewProps {
   description?: ReactNode
 }
 
-function EntityView({ schema, onChange, candidates, description }: EntityViewProps) {
+export function EntityView({ schema, onChange, candidates, description }: EntityViewProps) {
   const { t } = useTranslation()
   const readOnly = !onChange
+  // Vocabulaire (types, cardinalités) lu du schéma stocké — repli câblé en attendant.
+  const vocab = useContentSchemaVocab(TABLE_SCHEMA_CONTENT_TYPE)
 
   return (
     <div className="flex flex-col gap-4 lg:flex-row" data-testid="table-schema-surface">
@@ -426,7 +432,7 @@ function EntityView({ schema, onChange, candidates, description }: EntityViewPro
           `min-w-0` seul laissait la grille se réduire jusqu'à tronquer ses
           colonnes ; le conteneur défile si la place manque vraiment. */}
       <div className="min-w-0 flex-1 overflow-x-auto rounded border border-gray-200 bg-white">
-        <FieldGrid schema={schema} onChange={onChange} />
+        <FieldGrid schema={schema} onChange={onChange} fieldTypes={vocab.fieldTypes} />
         {!readOnly && (
           <button
             type="button"
@@ -439,7 +445,12 @@ function EntityView({ schema, onChange, candidates, description }: EntityViewPro
             + {t('mld.addField')}
           </button>
         )}
-        <RelationGrid schema={schema} onChange={onChange} candidates={candidates} />
+        <RelationGrid
+          schema={schema}
+          onChange={onChange}
+          candidates={candidates}
+          cardinalities={vocab.cardinalities}
+        />
       </div>
 
       {/* Panneau latéral : la description est du texte libre, elle ne tient pas

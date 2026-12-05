@@ -128,6 +128,17 @@ function renderEditor(content = SCHEMA, onDirty = vi.fn()) {
   return { ref, onDirty }
 }
 
+/** La vue lecture consomme aussi le vocabulaire (via EntityView) : elle a besoin
+ *  d'un QueryClient. Le hook retombe sur le vocabulaire câblé sans backend. */
+function renderViewer(content = SCHEMA) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={qc}>
+      <TableSchemaViewer content={content} />
+    </QueryClientProvider>,
+  )
+}
+
 async function contentOf(ref: React.RefObject<ContentEditorHandle | null>) {
   return parseYaml(await ref.current!.getContent())
 }
@@ -156,7 +167,7 @@ describe('TableSchemaSurface — rendu', () => {
   })
 
   it('la vue lecture n\'offre ni ajout ni suppression', () => {
-    render(<TableSchemaViewer content={SCHEMA} />)
+    renderViewer()
     expect(screen.queryByTestId('field-add')).not.toBeInTheDocument()
     expect(screen.queryByTestId('field-remove-0')).not.toBeInTheDocument()
   })
@@ -262,7 +273,7 @@ describe('TableSchemaSurface — relations', () => {
   })
 
   it('la vue lecture n\'offre ni ajout ni suppression', () => {
-    render(<TableSchemaViewer content={SCHEMA} />)
+    renderViewer()
     expect(screen.queryByTestId('relation-add')).not.toBeInTheDocument()
     expect(screen.queryByTestId('relation-remove-0')).not.toBeInTheDocument()
   })

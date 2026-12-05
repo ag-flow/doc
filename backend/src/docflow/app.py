@@ -32,6 +32,7 @@ from docflow.backup.worker import worker_loop as backup_worker_loop
 from docflow.blocks.router import router as blocks_router
 from docflow.config.base_url import effective_base_url, set_derived_base_url
 from docflow.config.settings import Settings
+from docflow.content_schemas.router import router as content_schemas_router
 from docflow.contracts.router import router as contracts_router
 from docflow.datasets.router import router as datasets_router
 from docflow.db.apply import apply
@@ -222,6 +223,7 @@ app.include_router(backup_router, prefix=_API)
 app.include_router(reactions_router, prefix=_API)
 app.include_router(references_router, prefix=_API)
 app.include_router(contracts_router, prefix=_API)
+app.include_router(content_schemas_router, prefix=_API)
 app.include_router(automations_router, prefix=_API)
 app.include_router(events_router, prefix=_API)
 app.include_router(events_producer_router, prefix=_API)

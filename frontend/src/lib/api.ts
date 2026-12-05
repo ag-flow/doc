@@ -629,6 +629,21 @@ export const docsApi = {
     ),
 }
 
+// ── Content schemas (F11 — le schéma d'un type de contenu est de la donnée) ──
+
+/** Content schema servi au front : son draft figé et le JSON Schema stocké. */
+export interface ContentSchemaOut {
+  content_type: string
+  draft: string
+  json_schema: Record<string, unknown>
+}
+
+export const contentSchemasApi = {
+  /** Schéma par défaut d'un type de contenu (ex. `table-schema`). 404 si aucun. */
+  get: (contentType: string) =>
+    api.get<ContentSchemaOut>(`/content-schemas/${encodeURIComponent(contentType)}`),
+}
+
 // ── Artefacts (images des documents) ────────────────────────────────────────
 
 export interface ArtifactCreatedOut {
