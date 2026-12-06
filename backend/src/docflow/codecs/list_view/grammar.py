@@ -17,6 +17,6 @@ FILTER_DISPLAYS: tuple[str, ...] = (DISPLAY_TAGS,)
 #: Slug d'un type ou d'une propriété du workspace, tel qu'il est cité dans la vue.
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 
-#: Article de grammaire cité dans les erreurs. Renseigné en T7 quand l'article de
-#: documentation existe ; None d'ici là (le contrat `CodecError.doc` l'accepte).
-GRAMMAR_DOC: str | None = None
+#: Article de grammaire cité dans les erreurs — « 5.10 Grammaire d'une vue de
+#: liste (pour agents) », bloc Documentation du workspace docflow.
+GRAMMAR_DOC: str | None = "docflow://doc/ae494cf2-3119-4d75-b5e4-08ee82de3b1d"

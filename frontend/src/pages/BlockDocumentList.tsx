@@ -44,6 +44,7 @@ import { EmptyState, TableSkeleton } from '../components/ui/states'
 import { ReparentDialog } from '../components/ReparentDialog'
 import { AddDocumentDialog } from '../components/AddDocumentDialog'
 import { DeleteBlocDialog } from '../components/DeleteBlocDialog'
+import { ListViewsPanel } from '../components/blocks/ListViewsPanel'
 import { HeaderFilterPopover, type FilterColumn } from '../components/HeaderFilterPopover'
 import { contentTypeLabelKey } from '../lib/contentSurfaces'
 import { InlinePropertyCell } from '../components/InlinePropertyCell'
@@ -977,6 +978,8 @@ export function BlockDocumentList() {
           ))}
         </div>
       )}
+
+      {ws && block && <ListViewsPanel ws={ws} block={block} />}
 
       <ActiveFilterBar
         spec={spec}

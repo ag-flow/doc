@@ -644,6 +644,25 @@ export const contentSchemasApi = {
     api.get<ContentSchemaOut>(`/content-schemas/${encodeURIComponent(contentType)}`),
 }
 
+// ── Vues de liste (épic Vues de liste) — document à grammaire `list-view` ────
+// Distinct des « vues enregistrées » (`viewsApi`/`saved_view`) : ne jamais confondre.
+
+export interface ListViewOut {
+  id: string
+  title: string
+  slug: string | null
+  updated_at: string
+}
+
+export const listViewsApi = {
+  /** Vues de liste d'un bloc (jamais ses objets). */
+  list: (ws: string, block: string) =>
+    api.get<ListViewOut[]>(`/workspaces/${ws}/blocks/${block}/list-views`),
+  /** Crée une vue (corps YAML de grammaire list-view). */
+  create: (ws: string, block: string, body: { title: string; slug?: string; content: string }) =>
+    api.post<ListViewOut>(`/workspaces/${ws}/blocks/${block}/list-views`, body),
+}
+
 // ── Artefacts (images des documents) ────────────────────────────────────────
 
 export interface ArtifactCreatedOut {
