@@ -56,7 +56,7 @@ def _tree_sql(sort_key: str, sort_dir: str) -> str:
 WITH RECURSIVE roots AS (
     SELECT d.doc_technical_key
     FROM document d
-    WHERE d.data_block_ref = $1 AND d.parent IS NULL
+    WHERE d.data_block_ref = $1 AND d.parent IS NULL AND NOT d.is_list_view
     ORDER BY d.{order}, d.doc_technical_key
     LIMIT $2 OFFSET $3
 ),
@@ -153,7 +153,8 @@ async def list_block_tree(
         wk = await require_workspace(conn, ws_slug)
         block_id = await _resolve_block(conn, wk, block_slug)
         total: int = await conn.fetchval(
-            "SELECT count(*) FROM document WHERE data_block_ref = $1 AND parent IS NULL",
+            "SELECT count(*) FROM document "
+            "WHERE data_block_ref = $1 AND parent IS NULL AND NOT is_list_view",
             block_id,
         )
         sql = _tree_sql(sort_key, sort_dir)

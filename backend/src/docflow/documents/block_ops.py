@@ -27,7 +27,7 @@ SELECT d.doc_technical_key, d.title, d.type, d.version,
 FROM document d
 JOIN workspace w ON w.workspace_technical_key = d.workspace_technical_key
 LEFT JOIN functional_type ft ON ft.id = d.functional_type_ref
-WHERE d.data_block_ref = $1
+WHERE d.data_block_ref = $1 AND NOT d.is_list_view
 ORDER BY d.created_at
 """
 

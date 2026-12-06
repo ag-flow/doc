@@ -133,7 +133,7 @@ SELECT d.doc_technical_key AS id, d.title, ft.slug AS functional_type_slug,
        d.type, d.parent AS parent_id, d.updated_at, d.updated_by
 FROM document d
 LEFT JOIN functional_type ft ON ft.id = d.functional_type_ref
-WHERE d.data_block_ref = $1
+WHERE d.data_block_ref = $1 AND NOT d.is_list_view
 ORDER BY d.title, d.doc_technical_key
 LIMIT $2 OFFSET $3
 """
@@ -151,7 +151,8 @@ async def list_block_objects(
         wk = await require_workspace(conn, ws_slug)
         block_id = await _resolve_block(conn, wk, block_slug)
         total: int = await conn.fetchval(
-            "SELECT count(*) FROM document WHERE data_block_ref = $1", block_id
+            "SELECT count(*) FROM document WHERE data_block_ref = $1 AND NOT is_list_view",
+            block_id,
         )
         docs = await conn.fetch(
             _SELECT_DOCS,
@@ -392,7 +393,8 @@ async def query_documents(pool: asyncpg.Pool, ws_slug: str, spec: QuerySpec) -> 
 
         # WHERE paramétré.
         p = _Params()
-        where = [f"d.data_block_ref = {p.add(block_id)}"]
+        # Les vues de liste (documents is_list_view) ne sont jamais des objets.
+        where = [f"d.data_block_ref = {p.add(block_id)}", "NOT d.is_list_view"]
         if spec.type_slugs:
             wk_ph = p.add(wk)
             ts_ph = p.add(spec.type_slugs)

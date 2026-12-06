@@ -30,8 +30,10 @@ SELECT b.id, b.slug, b.label, b.created_at, b.updated_at, b.exposed,
        ft.slug  AS functional_type_slug,
        p.slug   AS parent_slug,
        w.slug   AS workspace_slug,
-       (SELECT count(*) FROM document d WHERE d.data_block_ref = b.id) AS documents_count,
-       (SELECT max(d.updated_at) FROM document d WHERE d.data_block_ref = b.id) AS last_write_at
+       (SELECT count(*) FROM document d
+        WHERE d.data_block_ref = b.id AND NOT d.is_list_view) AS documents_count,
+       (SELECT max(d.updated_at) FROM document d
+        WHERE d.data_block_ref = b.id AND NOT d.is_list_view) AS last_write_at
 FROM data_block b
 JOIN workspace w ON w.workspace_technical_key = b.workspace_technical_key
 JOIN functional_type ft ON ft.id = b.functional_type_ref
@@ -138,7 +140,7 @@ async def list_present_content_types(
             SELECT DISTINCT d.type AS type
             FROM document d
             JOIN data_block b ON b.id = d.data_block_ref
-            WHERE b.workspace_technical_key = $1 AND b.slug = $2
+            WHERE b.workspace_technical_key = $1 AND b.slug = $2 AND NOT d.is_list_view
             ORDER BY d.type
             """,
             wk,
@@ -159,7 +161,7 @@ async def list_present_type_slugs(pool: asyncpg.Pool, ws_slug: str, block_slug: 
             FROM document d
             JOIN data_block b ON b.id = d.data_block_ref
             JOIN functional_type ft ON ft.id = d.functional_type_ref
-            WHERE b.workspace_technical_key = $1 AND b.slug = $2
+            WHERE b.workspace_technical_key = $1 AND b.slug = $2 AND NOT d.is_list_view
             ORDER BY ft.slug
             """,
             wk,
@@ -399,7 +401,7 @@ WITH RECURSIVE subtree AS (
 ) CYCLE id SET is_cycle USING path
 SELECT (SELECT count(*) FROM subtree WHERE NOT is_cycle) - 1 AS child_blocks,
        (SELECT count(*) FROM document d
-        WHERE d.data_block_ref IN (SELECT id FROM subtree)) AS documents
+        WHERE d.data_block_ref IN (SELECT id FROM subtree) AND NOT d.is_list_view) AS documents
 """
 
 
