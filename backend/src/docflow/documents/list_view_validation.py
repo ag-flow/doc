@@ -97,7 +97,7 @@ def _check_cross_refs(
     errors: list[CodecError] = []
     allowed_types = tuple(sorted(types))
 
-    def _known_type(slug: str, path: str) -> bool:
+    def _known_type(slug: Any, path: str) -> bool:
         if slug in types:
             return True
         errors.append(
@@ -113,9 +113,10 @@ def _check_cross_refs(
     for type_slug, cols in (view.get("columns") or {}).items():
         if not _known_type(type_slug, f"columns.{type_slug}"):
             continue
-        known = tuple(sorted(props.get(type_slug, {})))
+        type_props = props.get(str(type_slug), {})
+        known = tuple(sorted(type_props))
         for col in cols or []:
-            if col not in props.get(type_slug, {}):
+            if col not in type_props:
                 errors.append(
                     _err(
                         f"columns.{type_slug}",
@@ -132,7 +133,7 @@ def _check_cross_refs(
         path = f"filters[{i}]"
         if not _known_type(type_slug, f"{path}.type"):
             continue
-        type_props = props.get(type_slug, {})
+        type_props = props.get(str(type_slug), {})
         if prop not in type_props:
             errors.append(
                 _err(
