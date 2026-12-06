@@ -16,6 +16,7 @@ from typing import Any
 import asyncpg
 
 from docflow.codecs.base import CodecError, ContentCodec, DocumentReferences
+from docflow.codecs.list_view import ListViewCodec
 from docflow.codecs.markdown import MarkdownCodec
 from docflow.codecs.model_layout import ModelLayoutCodec
 from docflow.codecs.plain import PlainTextCodec
@@ -35,6 +36,7 @@ __all__ = [
 _MARKDOWN = MarkdownCodec()
 _TABLE_SCHEMA = TableSchemaCodec()
 _MODEL_LAYOUT = ModelLayoutCodec()
+_LIST_VIEW = ListViewCodec()
 
 #: Repli pour tout type inconnu du registre.
 FALLBACK: ContentCodec[Any] = PlainTextCodec()
@@ -43,6 +45,7 @@ REGISTRY: dict[str, ContentCodec[Any]] = {
     _MARKDOWN.content_type: _MARKDOWN,
     _TABLE_SCHEMA.content_type: _TABLE_SCHEMA,
     _MODEL_LAYOUT.content_type: _MODEL_LAYOUT,
+    _LIST_VIEW.content_type: _LIST_VIEW,
 }
 
 

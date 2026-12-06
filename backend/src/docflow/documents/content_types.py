@@ -22,6 +22,10 @@ CONTENT_TYPES = {
         "label": "Diagramme MLD",
         "description": "Modèle logique : nœuds (tables), ports (champs), arêtes (relations).",
     },
+    "list-view": {
+        "label": "Vue de liste",
+        "description": "Définition d'une vue de liste d'un bloc (niveaux, colonnes, filtres).",
+    },
 }
 
 
