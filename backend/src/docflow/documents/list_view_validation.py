@@ -14,6 +14,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from docflow.codecs.base import CodecError
+from docflow.codecs.list_view import CONTENT_TYPE as _LIST_VIEW_TYPE
 from docflow.codecs.list_view import grammar
 from docflow.codecs.list_view.validate import validate_structure
 from docflow.codecs.table_schema import yaml_io
@@ -55,6 +56,19 @@ def _reject(errors: list[CodecError]) -> None:
             ],
         },
     )
+
+
+async def ensure_list_view_valid_if_applicable(
+    conn: Any, ws_slug: str, content_type: str | None, content: str | None
+) -> None:
+    """Valide une vue si le type de contenu est `list-view` ; sinon ne fait rien.
+
+    Branché après `content_validation.ensure_valid` à chaque écriture générique
+    (create/update/append) : éditer une vue par `update_document` la valide comme
+    sa création.
+    """
+    if content_type == _LIST_VIEW_TYPE:
+        await ensure_list_view_valid(conn, ws_slug, content)
 
 
 async def ensure_list_view_valid(conn: Any, ws_slug: str, content: str | None) -> None:

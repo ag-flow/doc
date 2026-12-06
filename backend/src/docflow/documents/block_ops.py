@@ -13,6 +13,7 @@ from docflow.documents import property_writes as prop_writes
 from docflow.documents.changelog import log_change
 from docflow.documents.content_refs import refresh_content_references
 from docflow.documents.content_validation import ensure_valid
+from docflow.documents.list_view_validation import ensure_list_view_valid_if_applicable
 from docflow.documents.template_apply import compute_initial_content
 from docflow.documents.version_writes import insert_document_version
 from docflow.events import outbox
@@ -373,6 +374,9 @@ async def create_document_in_block(
             # Appliquer le content_template du type (DOC-14 #1)
             initial_content = await compute_initial_content(conn, ft_id, body.title)
             await ensure_valid(conn, codec_for(body.content_type), initial_content)
+            await ensure_list_view_valid_if_applicable(
+                conn, ws_slug, body.content_type, initial_content
+            )
             await insert_document_version(conn, doc_id, 1, body.title, initial_content)
             # Un template de contenu peut porter des références d'artefacts ou de
             # documents ([[doc]]) : les tracer dès la création pour que le

@@ -97,3 +97,37 @@ async def test_structure_invalide_refuse(
     db_pool: asyncpg.Pool, test_block: dict[str, object]
 ) -> None:
     await _raises_code(db_pool, "name: V\n", "missing_levels")
+
+
+async def test_update_document_valide_une_vue(
+    db_pool: asyncpg.Pool, test_block: dict[str, object]
+) -> None:
+    """Éditer une vue par la voie générique `update_document` la revalide (T6)."""
+    from docflow.documents import service as doc_svc
+    from docflow.list_views.service import ListViewCreate, create_block_view
+    from docflow.schemas.document import DocumentUpdate
+
+    await _add_props(db_pool, test_block["type_id"])  # type: ignore[arg-type]
+    view = await create_block_view(
+        db_pool,
+        _WS,
+        str(test_block["slug"]),
+        ListViewCreate(title="V", content="name: V\nlevels:\n  - in: [root-type]\n"),
+        None,
+    )
+    # Un update citant un type inconnu est refusé (422), comme à la création.
+    with pytest.raises(HTTPException) as exc:
+        await doc_svc.update_document(
+            db_pool,
+            _WS,
+            view.id,
+            DocumentUpdate(content="name: V\nlevels:\n  - in: [nexistepas]\n", expected_version=1),
+        )
+    assert exc.value.status_code == 422
+    # Un update valide passe.
+    await doc_svc.update_document(
+        db_pool,
+        _WS,
+        view.id,
+        DocumentUpdate(content="name: V2\nlevels:\n  - in: [root-type]\n", expected_version=1),
+    )

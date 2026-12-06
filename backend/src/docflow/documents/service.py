@@ -24,6 +24,7 @@ from docflow.documents.block_ops import (
 from docflow.documents.changelog import log_change
 from docflow.documents.content_refs import refresh_content_references
 from docflow.documents.content_validation import ensure_valid
+from docflow.documents.list_view_validation import ensure_list_view_valid_if_applicable
 from docflow.documents.slug import document_base_slug, next_free_child_suffix
 from docflow.documents.template_apply import compute_initial_content
 from docflow.documents.version_writes import insert_document_version
@@ -469,6 +470,9 @@ async def create_document(
             initial_content = await compute_initial_content(conn, ft_id, data.title, data.content)
             # Refus AVANT écriture : le type demandé décide de la grammaire.
             await ensure_valid(conn, codec_for(data.content_type), initial_content)
+            await ensure_list_view_valid_if_applicable(
+                conn, ws_slug, data.content_type, initial_content
+            )
             row = await _insert_document(conn, wk, data, ft_id, parent_exposed, author)
             await insert_document_version(
                 conn, row["doc_technical_key"], 1, data.title, initial_content
@@ -616,7 +620,11 @@ async def update_document(
                     new_content: str | None = prev["content"] if prev else None
                 else:
                     new_content = raw.get("content")
-                await ensure_valid(conn, await codec_for_document(conn, doc_id), new_content)
+                codec = await codec_for_document(conn, doc_id)
+                await ensure_valid(conn, codec, new_content)
+                await ensure_list_view_valid_if_applicable(
+                    conn, ws_slug, codec.content_type, new_content
+                )
                 await insert_document_version(conn, doc_id, new_v, new_title, new_content)
                 await conn.execute(
                     "UPDATE document SET version = $1, title = $2, updated_at = now(), "
@@ -804,7 +812,11 @@ async def append_to_document(
             )
             new_content = _concat_append(prev["content"] if prev else None, content, position)
             new_v = current_v + 1
-            await ensure_valid(conn, await codec_for_document(conn, doc_id), new_content)
+            codec = await codec_for_document(conn, doc_id)
+            await ensure_valid(conn, codec, new_content)
+            await ensure_list_view_valid_if_applicable(
+                conn, ws_slug, codec.content_type, new_content
+            )
             await insert_document_version(conn, doc_id, new_v, head["title"], new_content)
             await conn.execute(
                 "UPDATE document SET version = $1, updated_at = now(), "
