@@ -862,6 +862,49 @@ _TOOLS: list[Tool] = [
         },
     ),
     Tool(
+        name="list_block_views",
+        description=(
+            "Liste les VUES DE LISTE d'un bloc (documents de grammaire `list-view`, rangés "
+            "à part des objets). Chaque entrée : id, title, slug, updated_at. Les vues "
+            "n'apparaissent jamais dans list_block_objects / query_documents / "
+            "list_block_tree. Lecture seule."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "workspace_slug": {"type": "string", "description": "Slug du workspace"},
+                "block_slug": {"type": "string", "description": "Slug du bloc"},
+            },
+            "required": ["workspace_slug", "block_slug"],
+        },
+    ),
+    Tool(
+        name="create_list_view",
+        description=(
+            "Crée une VUE DE LISTE dans un bloc : un document de grammaire `list-view` "
+            "(name ; levels[] avec `in` = types ; columns {type: [props]} ; filters "
+            "[{property, type, display:tags}]). Validée contre les types/propriétés du "
+            "workspace (422 si un type/propriété cité est inconnu, ou si un filtre tags "
+            "porte sur une propriété sans valeurs). La vue est rangée à part des objets ; "
+            "la lire/modifier/supprimer ensuite via get_document / update_document / "
+            "delete_document avec l'id retourné. Écriture."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "workspace_slug": {"type": "string", "description": "Slug du workspace"},
+                "block_slug": {"type": "string", "description": "Slug du bloc"},
+                "title": {"type": "string", "description": "Titre de la vue"},
+                "slug": {"type": "string", "description": "Slug optionnel (unique par bloc)"},
+                "content": {
+                    "type": "string",
+                    "description": "Corps YAML de la vue (grammaire list-view)",
+                },
+            },
+            "required": ["workspace_slug", "block_slug", "title", "content"],
+        },
+    ),
+    Tool(
         name="query_documents",
         description=(
             "Moteur de requête PAGINÉ sur les documents d'un bloc (QuerySpec) : filtres typés, "
@@ -1301,6 +1344,8 @@ _WS_TOOLS: dict[str, bool] = {
     "list_block_objects": False,
     "query_documents": False,
     "list_block_tree": False,
+    "list_block_views": False,
+    "create_list_view": True,
     "find_by_dedup_key": False,
     "set_dedup_key": True,
     "list_workspace_members": False,
@@ -1534,6 +1579,10 @@ async def _dispatch_tool(
         return await _query_documents(pool, arguments)
     if name == "list_block_tree":
         return await _list_block_tree(pool, arguments)
+    if name == "list_block_views":
+        return await _list_block_views(pool, arguments)
+    if name == "create_list_view":
+        return await _create_list_view(pool, arguments)
     if name == "create_api_profile":
         return await _create_api_profile(pool, arguments)
     if name == "generate_api_key":
@@ -2590,6 +2639,47 @@ async def _list_block_tree(pool: asyncpg.Pool, args: dict[str, object]) -> list[
             page_size,
             cast(TreeSortKey, sort_key),
             cast(TreeSortDir, sort_dir),
+        )
+    except HTTPException as e:
+        return _text(errors.from_http(e.status_code, e.detail))
+    return _text(out.model_dump())
+
+
+async def _list_block_views(pool: asyncpg.Pool, args: dict[str, object]) -> list[TextContent]:
+    from fastapi import HTTPException
+
+    from docflow.list_views.service import list_block_views
+
+    try:
+        out = await list_block_views(
+            pool, str(args.get("workspace_slug", "")), str(args.get("block_slug", ""))
+        )
+    except HTTPException as e:
+        return _text(errors.from_http(e.status_code, e.detail))
+    return _text([v.model_dump() for v in out])
+
+
+async def _create_list_view(pool: asyncpg.Pool, args: dict[str, object]) -> list[TextContent]:
+    from fastapi import HTTPException
+    from pydantic import ValidationError
+
+    from docflow.list_views.service import ListViewCreate, create_block_view
+
+    try:
+        body = ListViewCreate(
+            title=str(args.get("title", "")),
+            slug=str(args["slug"]) if args.get("slug") else None,
+            content=str(args.get("content", "")),
+        )
+    except ValidationError as e:
+        return _text(errors.err(errors.INVALID, str(e)))
+    try:
+        out = await create_block_view(
+            pool,
+            str(args.get("workspace_slug", "")),
+            str(args.get("block_slug", "")),
+            body,
+            None,
         )
     except HTTPException as e:
         return _text(errors.from_http(e.status_code, e.detail))
