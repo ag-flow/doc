@@ -383,7 +383,8 @@ async def set_block_exposed(
                 value,
             )
             await conn.execute(
-                "UPDATE document SET exposed = $2, updated_at = now() WHERE data_block_ref = $1",
+                "UPDATE document SET exposed = $2, updated_at = now() "
+                "WHERE data_block_ref = $1 AND NOT is_list_view",
                 block_id,
                 value,
             )

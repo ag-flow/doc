@@ -203,6 +203,8 @@ async def test_tools_count(db_pool: asyncpg.Pool) -> None:
         "get_block_type",
         "list_blocks",
         "delete_block",
+        "list_block_views",
+        "create_list_view",
         "create_upload",
         "create_artifact",
         "update_artifact",

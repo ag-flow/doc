@@ -344,6 +344,7 @@ async def resolve_view(
         FROM document d
         LEFT JOIN functional_type ft ON ft.id = d.functional_type_ref
         WHERE d.workspace_technical_key = $1
+          AND NOT d.is_list_view
           {bloc_clause}
           {filter_sql}
         {order_by}

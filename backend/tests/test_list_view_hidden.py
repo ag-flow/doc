@@ -94,3 +94,53 @@ async def test_cascade_count_exclut_les_vues(
     await _seed_object_and_view(db_pool, test_block)
     counts = await blocks_service.count_block_dependents(db_pool, _WS, str(test_block["slug"]))
     assert counts["documents"] == 1
+
+
+async def test_saved_view_run_exclut_les_vues(
+    db_pool: asyncpg.Pool, test_block: dict[str, object]
+) -> None:
+    """Le moteur des vues enregistrées (saved_view) ne renvoie pas les vues de liste."""
+    from docflow.views.service import resolve_view
+
+    await _seed_object_and_view(db_pool, test_block)
+    wk = await db_pool.fetchval("SELECT workspace_technical_key FROM workspace WHERE slug=$1", _WS)
+    await db_pool.execute(
+        "INSERT INTO saved_view (workspace_technical_key, bloc_ref, owner_ref, slug, label, layout) "
+        "VALUES ($1, $2, NULL, 'sv', 'SV', 'table')",
+        wk,
+        test_block["id"],
+    )
+    res = await resolve_view(db_pool, _WS, "sv", uuid.uuid4())
+    assert [r.title for r in res.rows] == ["Obj"]
+
+
+async def test_search_documents_exclut_les_vues(
+    db_pool: asyncpg.Pool, test_block: dict[str, object]
+) -> None:
+    from docflow.references import service as refs
+
+    await _seed_object_and_view(db_pool, test_block)
+    found = await refs.search_documents(db_pool, _WS, "Vue", 10)
+    assert all(r.title != "Vue" for r in found)
+
+
+async def test_search_global_exclut_les_vues(
+    db_pool: asyncpg.Pool, test_block: dict[str, object]
+) -> None:
+    from docflow.references import service as refs
+
+    await _seed_object_and_view(db_pool, test_block)
+    found = await refs.search_documents_global(db_pool, "Vue", 10, allowed_ws=None)
+    assert all(r.title != "Vue" for r in found)
+
+
+async def test_set_block_exposed_nexpose_pas_les_vues(
+    db_pool: asyncpg.Pool, test_block: dict[str, object]
+) -> None:
+    await _seed_object_and_view(db_pool, test_block)
+    await blocks_service.set_block_exposed(db_pool, _WS, str(test_block["slug"]), True)
+    view_exposed = await db_pool.fetchval(
+        "SELECT exposed FROM document WHERE data_block_ref = $1 AND is_list_view",
+        test_block["id"],
+    )
+    assert view_exposed is False
