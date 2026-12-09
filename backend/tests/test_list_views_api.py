@@ -159,3 +159,75 @@ def test_droit_ecriture_requis(
             client.post(_base(), json={"title": "V", "content": _VALID}, cookies=user).status_code
             == 404
         )
+
+
+# ── Rendu d'une vue : GET …/list-views/{id}/rows (T2) ─────────────────────────
+
+
+def test_rendre_une_vue(
+    monkeypatch: pytest.MonkeyPatch, test_schema_url: str, clean_admin_users: None
+) -> None:
+    with _client(monkeypatch, test_schema_url) as client:
+        admin, _ = _setup(client, test_schema_url)
+        vid = client.post(_base(), json={"title": "V", "content": _VALID}, cookies=admin).json()[
+            "id"
+        ]
+        r = client.get(f"{_base()}/{vid}/rows", params={"dir": "desc"}, cookies=admin)
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert (body["name"], body["sort"], body["dir"]) == ("V", "title", "desc")
+        assert (body["total"], body["items"], body["has_next"]) == (0, [], False)
+
+
+def test_rendre_une_vue_droits_et_parametres(
+    monkeypatch: pytest.MonkeyPatch, test_schema_url: str, clean_admin_users: None
+) -> None:
+    with _client(monkeypatch, test_schema_url) as client:
+        admin, user = _setup(client, test_schema_url)
+        vid = client.post(_base(), json={"title": "V", "content": _VALID}, cookies=admin).json()[
+            "id"
+        ]
+        url = f"{_base()}/{vid}/rows"
+        assert client.get(url).status_code == 401  # fail closed
+        assert client.get(url, cookies=user).status_code == 404  # non membre
+        # Vue d'un autre bloc : introuvable dans celui-ci.
+        assert client.get(f"{_base(_BLK2)}/{vid}/rows", cookies=admin).status_code == 404
+        for bad in ({"page_size": 101}, {"page": 0}, {"dir": "up"}, {"sort": "inconnu"}):
+            assert client.get(url, params=bad, cookies=admin).status_code == 422, bad
+
+
+def test_rendre_une_vue_par_cle_api(
+    monkeypatch: pytest.MonkeyPatch, test_schema_url: str, clean_admin_users: None
+) -> None:
+    """Une clé API en lecture seule sur le workspace rend une vue de ses blocs."""
+    with _client(monkeypatch, test_schema_url) as client:
+        admin, user = _setup(client, test_schema_url)
+
+        async def _member() -> None:
+            conn = await asyncpg.connect(test_schema_url)
+            try:
+                await conn.execute(
+                    "INSERT INTO workspace_member (workspace_technical_key, user_id)"
+                    " SELECT w.workspace_technical_key, u.id FROM workspace w, app_user u"
+                    " WHERE w.slug = $1 AND u.email = $2",
+                    _WS,
+                    _USER,
+                )
+            finally:
+                await conn.close()
+
+        asyncio.run(_member())
+        vid = client.post(_base(), json={"title": "V", "content": _VALID}, cookies=admin).json()[
+            "id"
+        ]
+        pid = client.post("/api/user/api-profiles", json={"name": "lv"}, cookies=user).json()["id"]
+        scope = {"workspace_slug": _WS, "block_slug": None, "read_only": True}
+        r = client.put(
+            f"/api/user/api-profiles/{pid}/scopes", json={"scopes": [scope]}, cookies=user
+        )
+        assert r.status_code == 200, r.text
+        raw = client.post(
+            "/api/user/api-keys", json={"profile_id": pid, "label": "lv"}, cookies=user
+        ).json()["key"]
+        key = {"Authorization": f"Bearer {raw}"}
+        assert client.get(f"{_base()}/{vid}/rows", headers=key).status_code == 200
