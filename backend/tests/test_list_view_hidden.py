@@ -105,7 +105,8 @@ async def test_saved_view_run_exclut_les_vues(
     await _seed_object_and_view(db_pool, test_block)
     wk = await db_pool.fetchval("SELECT workspace_technical_key FROM workspace WHERE slug=$1", _WS)
     await db_pool.execute(
-        "INSERT INTO saved_view (workspace_technical_key, bloc_ref, owner_ref, slug, label, layout) "
+        "INSERT INTO saved_view "
+        "(workspace_technical_key, bloc_ref, owner_ref, slug, label, layout) "
         "VALUES ($1, $2, NULL, 'sv', 'SV', 'table')",
         wk,
         test_block["id"],

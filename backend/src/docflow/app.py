@@ -34,7 +34,6 @@ from docflow.config.base_url import effective_base_url, set_derived_base_url
 from docflow.config.settings import Settings
 from docflow.content_schemas.router import router as content_schemas_router
 from docflow.contracts.router import router as contracts_router
-from docflow.list_views.router import router as list_views_router
 from docflow.datasets.router import router as datasets_router
 from docflow.db.apply import apply
 from docflow.db.pool import close_pool, open_pool
@@ -46,6 +45,7 @@ from docflow.events.producer_router import router as events_producer_router
 from docflow.events.router import router as events_router
 from docflow.events.worker import worker_loop as events_worker_loop
 from docflow.export.router import router as export_router
+from docflow.list_views.router import router as list_views_router
 from docflow.mcp.oauth import router as mcp_oauth_router
 from docflow.mcp.router import router as mcp_router
 from docflow.mcp.server import configure as configure_mcp
