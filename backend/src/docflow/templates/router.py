@@ -13,7 +13,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel, Field, HttpUrl, field_validator
 
-from docflow.auth.deps import require_api_key_admin_write, require_authenticated
+from docflow.auth.deps import (
+    require_api_key_admin_write,
+    require_authenticated,
+    require_superadmin_write,
+)
 from docflow.templates import catalog, library_ops
 from docflow.templates.bundle import TemplateViewError, load_bundle
 from docflow.templates.envelope import export_payload, stored_view_slugs, stored_view_texts
@@ -63,6 +67,9 @@ _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,78}[a-z0-9]$")
 router = APIRouter(tags=["templates"])
 
 _Auth = Depends(require_authenticated)
+# Bibliothèque commune à toute l'instance, galerie qui fait télécharger au serveur
+# une URL de l'appelant : réservées aux admins (ticket 86c3367a).
+_Admin = Depends(require_superadmin_write)
 
 
 def library_dir() -> pathlib.Path:
@@ -198,7 +205,7 @@ async def list_templates(request: Request, _: None = _Auth) -> list[TemplateInfo
 @router.get("/templates/gallery/sources", response_model=list[GallerySourceOut])
 async def list_gallery_sources(
     request: Request,
-    _: None = _Auth,
+    _: None = _Admin,
 ) -> list[GallerySourceOut]:
     """Liste les sources de galerie enregistrées + la source env si non dupliquée."""
     pool = request.app.state.pool
@@ -216,7 +223,7 @@ async def list_gallery_sources(
 async def add_gallery_source(
     body: GallerySourceIn,
     request: Request,
-    _: None = _Auth,
+    _: None = _Admin,
 ) -> GallerySourceOut:
     pool = request.app.state.pool
     url_str = str(body.url)
@@ -240,7 +247,7 @@ async def add_gallery_source(
 async def delete_gallery_source(
     source_id: _uuid.UUID,
     request: Request,
-    _: None = _Auth,
+    _: None = _Admin,
 ) -> None:
     pool = request.app.state.pool
     deleted = await pool.fetchval(
@@ -257,7 +264,7 @@ async def delete_gallery_source(
 @router.get("/templates/gallery/config", response_model=GalleryConfigOut)
 async def gallery_config(
     request: Request,
-    _: None = _Auth,
+    _: None = _Admin,
 ) -> GalleryConfigOut:
     """Retourne l'URL de galerie configurée dans l'env (GALLERY_URL), ou null."""
     return GalleryConfigOut(default_url=request.app.state.settings.gallery_url)
@@ -266,7 +273,7 @@ async def gallery_config(
 @router.get("/templates/gallery", response_model=list[RemoteTemplateInfo])
 async def list_gallery(
     source_url: str = Query(..., description="URL de base de la galerie distante"),
-    _: None = _Auth,
+    _: None = _Admin,
 ) -> list[RemoteTemplateInfo]:
     """Lit toc.txt + les YAMLs distants et les compare aux templates locaux."""
     try:
@@ -311,7 +318,7 @@ class GalleryPullDiffOut(BaseModel):
 @router.post("/templates/gallery/pull/diff", response_model=GalleryPullDiffOut)
 async def diff_gallery_pull(
     body: GalleryPullIn,
-    _: None = _Auth,
+    _: None = _Admin,
 ) -> GalleryPullDiffOut:
     """Ce que la mise à jour changerait — AVANT de confirmer (aucune écriture).
 
@@ -365,7 +372,7 @@ async def diff_gallery_pull(
 @router.post("/templates/gallery/pull", response_model=TemplateInfo)
 async def pull_from_gallery(
     body: GalleryPullIn,
-    _: None = _Auth,
+    _: None = _Admin,
 ) -> TemplateInfo:
     """Télécharge un template depuis la galerie et le sauvegarde localement."""
     try:
@@ -421,7 +428,7 @@ async def export_template(template_slug: str, _: None = _Auth) -> Response:
 @router.post("/templates", response_model=TemplateInfo, status_code=201)
 async def create_template_from_upload(
     body: TemplateUploadIn,
-    _: None = _Auth,
+    _: None = _Admin,
 ) -> TemplateInfo:
     """Installe un nouveau template global depuis un payload YAML uploadé.
 
@@ -443,7 +450,7 @@ async def create_template_from_upload(
 async def update_template_yaml(
     template_slug: str,
     body: TemplateYamlBody,
-    _: None = _Auth,
+    _: None = _Admin,
 ) -> TemplateInfo:
     """Remplace un template installé. `views` absente : les fichiers de vues
     restent tels quels ; présente : le dossier de vues devient exactement elle."""
@@ -462,7 +469,7 @@ async def update_template_yaml(
 async def delete_template(
     template_slug: str,
     request: Request,
-    _: None = _Auth,
+    _: None = _Admin,
 ) -> None:
     yaml_file = _find_template_file(template_slug)
     # Refus motivé : des blocs (dans n'importe quel workspace) reposent sur les

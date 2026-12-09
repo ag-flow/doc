@@ -151,6 +151,8 @@ Un template de structure est un kit prêt à l'emploi : des types fonctionnels a
 
 La page a deux parties : **Installés** et **Galerie**.
 
+> La bibliothèque de templates est commune à toute l'instance. Seul un administrateur peut installer, modifier ou supprimer un template, et utiliser la galerie. Un autre utilisateur qui ouvre la page voit la liste des templates installés, peut les télécharger et les exporter, mais pas la galerie ni les boutons d'envoi, de modification et de suppression. Importer un template dans un workspace reste ouvert à tous ceux qui ont accès à ce workspace.
+
 ### Installés
 
 Liste des templates installés sur le serveur : version, types fournis, **vues de liste** citées, nombre de blocs qui les utilisent. Pour chaque template, des boutons-icônes (le nom s'affiche au survol) :

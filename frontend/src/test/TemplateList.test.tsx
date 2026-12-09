@@ -1,10 +1,10 @@
 import { render, screen, waitFor, fireEvent } from '@testing-library/react'
-import { vi, describe, it, expect, beforeEach } from 'vitest'
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import '../lib/i18n'
 import TemplateList, { normalizeSourceUrl } from '../pages/TemplateList'
-import { api, ApiError, galleryApi, templatesApi } from '../lib/api'
+import { api, ApiError, clearToken, galleryApi, setToken, templatesApi } from '../lib/api'
 
 vi.mock('../lib/api', async () => {
   const actual = await vi.importActual<typeof import('../lib/api')>('../lib/api')
@@ -47,7 +47,12 @@ function wrapper(children: React.ReactNode) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  setToken(true) // gestes d'écriture et galerie : réservés aux admins
   vi.mocked(galleryApi.listSources).mockResolvedValue([])
+})
+
+afterEach(() => {
+  clearToken()
 })
 
 describe('TemplateList', () => {
@@ -206,5 +211,31 @@ describe('TemplateList — DoD Broadsheet', () => {
     fireEvent.click(await screen.findByTestId('gallery-install-kanban'))
     await waitFor(() => expect(galleryApi.pull).toHaveBeenCalled())
     expect(galleryApi.pullDiff).not.toHaveBeenCalled()
+  })
+})
+
+describe('TemplateList — droits', () => {
+  it("un non-admin lit la bibliothèque, sans geste d'écriture ni galerie", async () => {
+    clearToken()
+    vi.mocked(api.get).mockResolvedValue(mockTemplates)
+    render(wrapper(<TemplateList />))
+    await waitFor(() => expect(screen.getByTestId('tpl-card-agile-basic')).toBeInTheDocument())
+    expect(screen.getByTestId('download-btn-agile-basic')).toBeInTheDocument()
+    expect(screen.getByTestId('export-btn-agile-basic')).toBeInTheDocument()
+    expect(screen.queryByTestId('tpl-import-btn')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('edit-btn-agile-basic')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('delete-btn-agile-basic')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('gallery-sources')).not.toBeInTheDocument()
+    expect(galleryApi.listSources).not.toHaveBeenCalled()
+  })
+
+  it("un admin garde l'envoi, la modification, la suppression et la galerie", async () => {
+    vi.mocked(api.get).mockResolvedValue(mockTemplates)
+    render(wrapper(<TemplateList />))
+    await waitFor(() => expect(screen.getByTestId('tpl-card-agile-basic')).toBeInTheDocument())
+    expect(screen.getByTestId('tpl-import-btn')).toBeInTheDocument()
+    expect(screen.getByTestId('edit-btn-agile-basic')).toBeInTheDocument()
+    expect(screen.getByTestId('delete-btn-agile-basic')).toBeInTheDocument()
+    expect(await screen.findByTestId('gallery-sources')).toBeInTheDocument()
   })
 })

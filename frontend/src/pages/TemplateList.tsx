@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { ArrowClockwise, BracketsCurly, DownloadSimple, Plus, PencilSimple, Trash, X } from '@phosphor-icons/react'
-import { api, galleryApi, templatesApi } from '../lib/api'
+import { api, galleryApi, isSuperAdmin, templatesApi } from '../lib/api'
 import type { GalleryPullDiff, GallerySourceOut, RemoteTemplateInfo, TemplateInfo } from '../lib/api'
 import { formatApiError } from '../lib/apiErrorText'
 import { TEMPLATE_UPLOAD_ACCEPT } from '../lib/templateFiles'
@@ -56,6 +56,8 @@ function InstalledSection() {
 
   const uploadInputRef = useRef<HTMLInputElement>(null)
   const files = useTemplateFiles()
+  // Indice d'UI : le serveur refuse de toute façon ces écritures à un non-admin.
+  const admin = isSuperAdmin()
 
   const { data, isLoading, isError } = useQuery<TemplateInfo[]>({
     queryKey: ['templates'],
@@ -121,7 +123,7 @@ function InstalledSection() {
   return (
     <SubSection
       title={t('tpl.installedTitle')}
-      actions={
+      actions={admin && (
         <>
           <input
             ref={uploadInputRef}
@@ -146,7 +148,7 @@ function InstalledSection() {
             {files.uploading ? t('tpl.importingFile') : t('tpl.importFile')}
           </Button>
         </>
-      }
+      )}
     >
       <TemplateFilesNotice notice={files.notice} />
       {isLoading ? (
@@ -205,18 +207,22 @@ function InstalledSection() {
                     data-testid={`export-btn-${tpl.template}`}>
                     <BracketsCurly size={14} weight="duotone" />
                   </Button>
-                  <Button variant="icon" size="sm" title={t('common.edit')}
-                    aria-label={`${t('common.edit')} ${tpl.template}`}
-                    onClick={() => void openEdit(tpl)} data-testid={`edit-btn-${tpl.template}`}>
-                    <PencilSimple size={14} weight="duotone" />
-                  </Button>
-                  <Button variant="icon" size="sm" title={t('common.delete')}
-                    aria-label={`${t('common.delete')} ${tpl.template}`}
-                    className="text-accent-2-700"
-                    onClick={() => { setDeleteTarget(tpl); setDeleteError(null) }}
-                    data-testid={`delete-btn-${tpl.template}`}>
-                    <Trash size={14} weight="duotone" />
-                  </Button>
+                  {admin && (
+                    <>
+                      <Button variant="icon" size="sm" title={t('common.edit')}
+                        aria-label={`${t('common.edit')} ${tpl.template}`}
+                        onClick={() => void openEdit(tpl)} data-testid={`edit-btn-${tpl.template}`}>
+                        <PencilSimple size={14} weight="duotone" />
+                      </Button>
+                      <Button variant="icon" size="sm" title={t('common.delete')}
+                        aria-label={`${t('common.delete')} ${tpl.template}`}
+                        className="text-accent-2-700"
+                        onClick={() => { setDeleteTarget(tpl); setDeleteError(null) }}
+                        data-testid={`delete-btn-${tpl.template}`}>
+                        <Trash size={14} weight="duotone" />
+                      </Button>
+                    </>
+                  )}
                 </td>
               </tr>
             ))}
@@ -624,7 +630,8 @@ export default function TemplateList() {
     <div className="mx-auto max-w-[1000px] px-6 pt-11 pb-24">
       <SectionHead kicker={t('tpl.kicker')} title={t('tpl.title')} />
       <InstalledSection />
-      <GallerySection />
+      {/* La galerie installe dans la bibliothèque commune : réservée aux admins. */}
+      {isSuperAdmin() && <GallerySection />}
     </div>
   )
 }

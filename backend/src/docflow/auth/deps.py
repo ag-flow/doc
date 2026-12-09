@@ -154,6 +154,18 @@ def require_api_key_admin_write(request: Request) -> None:
         )
 
 
+async def require_superadmin_write(
+    request: Request, user: AuthUser = Depends(require_superadmin)
+) -> AuthUser:
+    """Rôle admin, et pour une clé API un profil admin : écritures d'instance
+    qu'aucun scope de workspace ne couvre (bibliothèque de templates, galerie).
+
+    Le contrôle de clé passe APRÈS la résolution de l'utilisateur : c'est elle qui
+    pose les scopes de la clé sur la requête."""
+    require_api_key_admin_write(request)
+    return user
+
+
 def filter_workspaces_by_scope(request: Request, workspaces: list) -> list:  # type: ignore[type-arg]
     """Filtre la liste des workspaces selon les scopes de l'API key (sans effet si JWT/admin)."""
     from docflow.apikeys.schemas import ApiProfileScopeOut

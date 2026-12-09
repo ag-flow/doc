@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import '../lib/i18n'
 import TemplateList from '../pages/TemplateList'
-import { api, ApiError, galleryApi, templatesApi, type TemplateInfo } from '../lib/api'
+import { api, ApiError, clearToken, galleryApi, setToken, templatesApi, type TemplateInfo } from '../lib/api'
 
 vi.mock('../lib/api', async () => {
   const actual = await vi.importActual<typeof import('../lib/api')>('../lib/api')
@@ -50,6 +50,7 @@ let downloadedAs: string[]
 
 beforeEach(() => {
   vi.clearAllMocks()
+  setToken(true) // gestes d'écriture : réservés aux admins
   vi.mocked(api.get).mockResolvedValue([AGILE, KANBAN])
   vi.mocked(galleryApi.listSources).mockResolvedValue([])
   downloadedAs = []
@@ -60,6 +61,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  clearToken()
   clickSpy.mockRestore()
   vi.unstubAllGlobals()
 })

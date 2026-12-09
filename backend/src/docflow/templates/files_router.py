@@ -1,7 +1,8 @@
 """Routes REST des fichiers de templates : envoi, téléchargement, source (T5, lot 2).
 
 - `POST /templates/upload` (multipart, champ `file`) : `.yaml` seul ou `.zip` en
-  disposition canonique ; création seule, comme `POST /templates`.
+  disposition canonique ; création seule, comme `POST /templates`. Réservé aux
+  admins, comme toute écriture de la bibliothèque.
 - `GET /templates/{slug}/download` : `.zip` si le template cite des vues, `.yaml`
   seul sinon.
 - `GET /templates/{slug}/source` : JSON `{template, yaml_content, views}` — la
@@ -20,7 +21,7 @@ import re
 from fastapi import APIRouter, Depends, File, UploadFile
 from fastapi.responses import Response
 
-from docflow.auth.deps import require_authenticated
+from docflow.auth.deps import require_authenticated, require_superadmin_write
 from docflow.templates import library_ops
 from docflow.templates import router as rest
 from docflow.templates.library_http import library_errors
@@ -29,12 +30,14 @@ from docflow.templates.library_schemas import TemplateSourceOut, TemplateUploadO
 router = APIRouter(tags=["templates"])
 
 _Auth = Depends(require_authenticated)
+# Installer dans la bibliothèque commune : réservé aux admins (ticket 86c3367a).
+_Admin = Depends(require_superadmin_write)
 
 _UNSAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]")
 
 
 @router.post("/templates/upload", response_model=TemplateUploadOut, status_code=201)
-async def upload_template(file: UploadFile = File(...), _: None = _Auth) -> TemplateUploadOut:
+async def upload_template(file: UploadFile = File(...), _: None = _Admin) -> TemplateUploadOut:
     """Installe un template depuis un fichier : `.yaml` (sans vue) ou `.zip`.
 
     Tout est validé avant d'écrire : YAML, héritage, archive (chemins, liens,
