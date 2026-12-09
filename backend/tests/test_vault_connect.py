@@ -82,7 +82,9 @@ def _fake_finish_ok(token: str):  # type: ignore[no-untyped-def]
 def _unreachable_finish(
     pending: harpocrate_connect.ConnectState, *, code: str, state: str
 ) -> harpocrate_connect.ConnectResult:
-    raise AssertionError("finish NE DOIT PAS être appelé pour un state invalide/étranger/expiré")
+    raise AssertionError(
+        "finish NE DOIT PAS être appelé (state invalide/étranger/expiré, ou code absent)"
+    )
 
 
 async def _start(
@@ -173,6 +175,51 @@ async def test_finish_connect_access_denied_creates_nothing(
     assert outcome == "denied"
     assert await vault_svc.list_wallets(db_pool, owner) == []
     assert await vault_svc.list_secrets(db_pool, owner, _ENC) == []
+    await db_pool.execute("DELETE FROM app_user WHERE id = $1", owner)
+
+
+# ── 2 bis. code absent (autre erreur OAuth, ou retour tronqué) ──────────────
+
+
+@pytest.mark.parametrize(
+    ("code", "error"),
+    [(None, None), ("", None), (None, "server_error")],
+    ids=["sans-code", "code-vide", "erreur-oauth"],
+)
+async def test_finish_connect_missing_code_creates_nothing(
+    db_pool: asyncpg.Pool, monkeypatch: pytest.MonkeyPatch, code: str | None, error: str | None
+) -> None:
+    """Sans `code`, rien à échanger : le SDK n'est JAMAIS appelé (pas de requête
+    `code: null` envoyée au coffre), le flux est consommé et rien n'est créé."""
+    owner = await _owner(db_pool, "connect-nocode@example.com")
+    user = _user(owner, "connect-nocode@example.com")
+    await _start(monkeypatch, db_pool, user=user, state="state-nocode", name="corp-nocode")
+
+    monkeypatch.setattr(harpocrate_connect, "finish", _unreachable_finish)
+    outcome = await vault_connect.finish_connect(
+        db_pool,
+        user=user,
+        state="state-nocode",
+        code=code,
+        error=error,
+        enc_key=_ENC,
+        now=_NOW,
+    )
+    assert outcome == "error"
+    assert await vault_svc.list_wallets(db_pool, owner) == []
+    assert await vault_svc.list_secrets(db_pool, owner, _ENC) == []
+
+    # Flux consommé : un retour ultérieur avec un code ne relance pas d'échange.
+    replay = await vault_connect.finish_connect(
+        db_pool,
+        user=user,
+        state="state-nocode",
+        code="late-code",
+        error=None,
+        enc_key=_ENC,
+        now=_NOW,
+    )
+    assert replay in ("already", "invalid_state")
     await db_pool.execute("DELETE FROM app_user WHERE id = $1", owner)
 
 

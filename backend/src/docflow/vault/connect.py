@@ -84,9 +84,7 @@ async def start_connect(
         log.warning("harpocrate_connect_cleanup_failed", error=str(exc))
 
     # SYNCHRONE côté SDK (requête HTTP bloquante) : hors boucle asyncio.
-    # `harpocrate` est sans stubs (ignore_missing_imports) : le retour est Any,
-    # d'où les conversions explicites ci-dessous pour rester strict sous mypy.
-    raw_browser_url, pending = await asyncio.to_thread(
+    browser_url, pending = await asyncio.to_thread(
         harpocrate_connect.start,
         url,
         client_id,
@@ -94,7 +92,6 @@ async def start_connect(
         1,  # permissions=1 (read) — décidé, pas de repli automatique en écriture
         None,  # ttl_days=None — décidé
     )
-    browser_url = str(raw_browser_url)
 
     # `pending.to_dict()` contient code_verifier + clé privée : chiffré avant
     # stockage, jamais en clair, jamais journalisé.
@@ -131,9 +128,11 @@ async def finish_connect(
        (ou `already` s'il est seulement déjà consommé) — `finish` SDK PAS
        appelé : un `state` qui ne nous appartient pas n'échange jamais de code.
     3. `error == "access_denied"` → on consomme, rien n'est créé.
-    4. Sinon, échange du code auprès de Harpocrate ; une `ConnectError` ferme
+    4. `code` absent (autre erreur OAuth, retour tronqué) → on consomme, rien
+       n'est créé, `finish` SDK PAS appelé : rien à échanger.
+    5. Sinon, échange du code auprès de Harpocrate ; une `ConnectError` ferme
        le flux sans rien créer (seul `error_code` est journalisé).
-    5. Succès → création atomique secret + wallet + consommation, ou `duplicate`
+    6. Succès → création atomique secret + wallet + consommation, ou `duplicate`
        si l'alias existe déjà (rien n'est persisté).
     """
     if not state:
@@ -157,6 +156,10 @@ async def finish_connect(
         if error == "access_denied":
             await connect_store.mark_consumed(conn, state=state, now=now)
             return "denied"
+
+        if not code:
+            await connect_store.mark_consumed(conn, state=state, now=now)
+            return "error"
 
         state_blob_enc = record["state_enc"]
         pending_blob_enc = record["pending_enc"]
