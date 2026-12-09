@@ -4,6 +4,7 @@ type_slugs, sécurité (injection), pagination."""
 from __future__ import annotations
 
 import uuid
+from collections.abc import AsyncIterator
 
 import asyncpg
 import pytest
@@ -191,6 +192,48 @@ async def test_date_operators(db_pool: asyncpg.Pool, test_workspace: dict) -> No
             ],
         )
     ) == {"T2", "T3"}
+
+
+# ── Indépendance vis-à-vis du plan d'exécution ───────────────────────────────
+
+# Plan « parcours complet + hash join », que Postgres peut choisir seul selon ses
+# statistiques : la condition typée y est évaluée sur toutes les valeurs de la
+# table, pas seulement sur celles de la propriété filtrée.
+_FORCED_SCAN = {"enable_nestloop": "off", "enable_indexscan": "off", "enable_bitmapscan": "off"}
+
+
+@pytest.fixture()
+async def forced_scan_pool(
+    test_schema_url: str, apply_migrations: None
+) -> AsyncIterator[asyncpg.Pool]:
+    pool: asyncpg.Pool = await asyncpg.create_pool(  # type: ignore[assignment]
+        dsn=test_schema_url, min_size=1, max_size=1, server_settings=_FORCED_SCAN
+    )
+    try:
+        yield pool
+    finally:
+        await pool.close()
+
+
+@pytest.mark.parametrize(
+    ("clause", "expected"),
+    [
+        (FilterClause(prop="priorite", op="lt", value="5"), {"T1", "T3"}),
+        (FilterClause(prop="echeance", op="before", value="2026-02-15"), {"T1", "T3"}),
+    ],
+    ids=["int", "date"],
+)
+async def test_typed_filter_never_casts_other_values(
+    db_pool: asyncpg.Pool,
+    forced_scan_pool: asyncpg.Pool,
+    test_workspace: dict,
+    clause: FilterClause,
+    expected: set[str],
+) -> None:
+    """Un filtre int/date ne caste jamais une valeur qui n'est pas de son type
+    (« Alpha review », « 1 »…), quel que soit le plan choisi par Postgres."""
+    await _setup(db_pool)
+    assert set(await _titles(forced_scan_pool, filters=[clause])) == expected
 
 
 # ── Tri ───────────────────────────────────────────────────────────────────────

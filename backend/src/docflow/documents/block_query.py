@@ -219,6 +219,17 @@ async def _resolve_prop_types(
     return resolved
 
 
+def _guarded_cast(pg_type: str) -> str:
+    """`pvv.value` casté en `pg_type`, ou NULL si la valeur n'en est pas un.
+
+    Postgres ne garantit pas l'ordre d'évaluation d'un WHERE : selon le plan, la
+    condition typée part sur des valeurs d'autres propriétés (« Alpha review »)
+    avant le filtre `pd.slug`, et le cast nu lève une erreur. Seul un CASE impose
+    l'ordre ; NULL ne satisfait aucune comparaison, la ligne est écartée.
+    """
+    return f"CASE WHEN pg_input_is_valid(pvv.value, '{pg_type}') THEN pvv.value::{pg_type} END"
+
+
 def _cond_sql(c: FilterClause, ptype: str, p: _Params) -> str:
     """Condition SQL d'un filtre, selon le type de la propriété. Paramétrée."""
     op = c.op
@@ -230,7 +241,7 @@ def _cond_sql(c: FilterClause, ptype: str, p: _Params) -> str:
     elif ptype in ("int", "float"):
         # `::text::` force asyncpg à envoyer le paramètre en texte (sinon il infère
         # le type de la cible du cast et rejette la str) ; Postgres caste ensuite.
-        col = "pvv.value::numeric"
+        col = _guarded_cast("numeric")
         if op == "eq":
             return f"{col} = {p.add(c.value)}::text::numeric"
         if op == "lt":
@@ -243,7 +254,7 @@ def _cond_sql(c: FilterClause, ptype: str, p: _Params) -> str:
             hi = f"{p.add(c.values[1])}::text::numeric"
             return f"{col} BETWEEN {lo} AND {hi}"
     elif ptype == "date":
-        col = "pvv.value::date"
+        col = _guarded_cast("date")
         if op == "eq":
             return f"{col} = {p.add(c.value)}::text::date"
         if op == "before":
