@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field, HttpUrl, field_validator
 from docflow.auth.deps import require_api_key_admin_write, require_authenticated
 from docflow.templates import catalog, library_ops
 from docflow.templates.bundle import TemplateViewError, load_bundle
-from docflow.templates.envelope import export_payload, stored_view_texts
+from docflow.templates.envelope import export_payload, stored_view_slugs, stored_view_texts
 from docflow.templates.gallery import (
     GalleryError,
     RemoteTemplateData,
@@ -347,7 +347,9 @@ async def diff_gallery_pull(
         for p in r.properties
         if p.slug not in local_types[slug]
     )
-    new_views, changed_views, removed_views = diff_views(local_views, remote.views)
+    # Le pull réécrit `<slug>.views/` en entier : les fichiers non cités en partent aussi.
+    on_disk = stored_view_slugs(_TEMPLATES_DIR, body.template_slug)
+    new_views, changed_views, removed_views = diff_views(local_views, remote.views, on_disk)
     return GalleryPullDiffOut(
         template=body.template_slug,
         installed_version=installed_version,

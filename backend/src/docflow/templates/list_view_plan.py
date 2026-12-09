@@ -144,7 +144,8 @@ def classify(
     current_hash: str | None,
     slug_taken: bool,
 ) -> PlanItem:
-    """Table de décision du ticket. `slug_taken` : une AUTRE vue du bloc porte le slug."""
+    """Table de décision du ticket. `slug_taken` : une vue faite main du bloc — sans
+    trace de dépôt de ce template — porte le slug."""
     if trace is None:
         kind: PlanKind = "skipped_manual" if slug_taken else "deposit"
         return PlanItem(block=block, view=view.slug, plan=kind)

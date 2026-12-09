@@ -135,13 +135,25 @@ async def current_views(
     return {r["id"]: (r["slug"], r["content"]) for r in rows}
 
 
-async def slug_taken_in_block(conn: asyncpg.Connection, block_id: uuid.UUID, slug: str) -> bool:
+async def manual_view_holds_slug(
+    conn: asyncpg.Connection, block_id: uuid.UUID, slug: str, template_slug: str
+) -> bool:
+    """Une vue du bloc porte ce slug et ne vient d'aucun dépôt de CE template.
+
+    Un dépôt du template peut porter un slug suffixé (`backlog-2`) : ce n'est pas
+    une vue faite main, même quand le slug propre d'une autre de ses vues l'égale."""
     return bool(
         await conn.fetchval(
-            "SELECT 1 FROM document"
-            " WHERE data_block_ref = $1 AND is_list_view AND slug = $2 LIMIT 1",
+            "SELECT 1 FROM document d"
+            " WHERE d.data_block_ref = $1 AND d.is_list_view AND d.slug = $2"
+            "   AND NOT EXISTS ("
+            "     SELECT 1 FROM template_list_view_deposit t"
+            "     WHERE t.data_block_ref = d.data_block_ref AND t.template = $3"
+            "       AND t.document_ref = d.doc_technical_key)"
+            " LIMIT 1",
             block_id,
             slug,
+            template_slug,
         )
     )
 

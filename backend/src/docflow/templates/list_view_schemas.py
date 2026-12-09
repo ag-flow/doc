@@ -33,10 +33,11 @@ DECISIONS_ADAPTER: TypeAdapter[ListViewDecisions] = TypeAdapter(ListViewDecision
 DECISIONS_JSON_SCHEMA: dict[str, Any] = {
     "type": "object",
     "description": (
-        "Réponses vue par vue : {slug_de_bloc: {slug_de_vue: décision}}. Vue modifiée"
-        " dans le bloc (plan ask_overwrite) : 'overwrite' ou 'keep' (défaut keep). Vue"
-        " supprimée (plan ask_restore) : 'restore' ou 'skip' (défaut restore). Une"
-        " réponse à une vue sans question est refusée : lancer d'abord un dry_run."
+        "Réponses vue par vue : {slug_de_bloc: {slug_de_vue: décision}}. Vue différente"
+        " du template, modifiée dans le bloc ou changée dans le template (plan"
+        " ask_overwrite) : 'overwrite' ou 'keep' (défaut keep). Vue supprimée (plan"
+        " ask_restore) : 'restore' ou 'skip' (défaut restore). Une réponse à une vue"
+        " sans question est refusée : lancer d'abord un dry_run."
     ),
     "additionalProperties": {
         "type": "object",
@@ -70,7 +71,9 @@ class ListViewPlanItemOut(BaseModel):
     """Un bloc × une vue du template : la situation (`plan`) et ce qui est fait.
 
     `plan` : deposit (vue absente du bloc), unchanged (identique au template),
-    ask_overwrite (différente : question), ask_restore (supprimée : question),
+    ask_overwrite (différente — modifiée dans le bloc ou changée dans le template :
+    question ; `locally_modified` et `template_changed` disent de quel côté),
+    ask_restore (supprimée : question),
     skipped_manual (une vue faite main porte ce slug dans le bloc : intouchée).
     `action` : deposited, overwritten, restored, kept, skipped, none — appliquée,
     ou qui le serait en dry_run. `decision` : la réponse retenue (donnée ou défaut).

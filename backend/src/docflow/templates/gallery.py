@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import pathlib
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import TypedDict
 
@@ -127,19 +127,22 @@ async def fetch_bundle(source_url: str, template_slug: str) -> RemoteBundle:
 
 
 def diff_views(
-    local: Mapping[str, str], remote: Mapping[str, str]
+    local: Mapping[str, str], remote: Mapping[str, str], on_disk: Iterable[str] = ()
 ) -> tuple[list[str], list[str], list[str]]:
     """(nouvelles, modifiées, retirées) : ce qu'un pull ferait du dossier de vues.
 
-    « Modifiée » compare les empreintes I6 : une mise en forme différente du même
-    contenu n'en est pas une, une vue locale illisible en est toujours une."""
+    `local` : vues citées par le template installé ; `on_disk` : toutes les vues du
+    dossier local, citées ou non. Le pull remplace le dossier entier : toute vue
+    locale que la version distante ne cite pas est retirée. « Modifiée » compare les
+    empreintes I6 : une mise en forme différente du même contenu n'en est pas une,
+    une vue locale illisible en est toujours une."""
     new = sorted(slug for slug in remote if slug not in local)
     changed = sorted(
         slug
         for slug in remote
         if slug in local and view_fingerprint(local[slug]) != view_fingerprint(remote[slug])
     )
-    removed = sorted(slug for slug in local if slug not in remote)
+    removed = sorted((set(local) | set(on_disk)) - set(remote))
     return new, changed, removed
 
 

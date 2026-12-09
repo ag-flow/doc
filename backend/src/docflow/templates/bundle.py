@@ -133,13 +133,19 @@ def require_views(template: Template, views: Mapping[str, TemplateView]) -> None
             raise _missing(template, slug)
 
 
-def views_dir(yaml_path: pathlib.Path, template_slug: str) -> pathlib.Path:
-    """Dossier des vues d'un template. Le slug est validé AVANT de bâtir le chemin."""
+def library_views_dir(library: pathlib.Path, template_slug: str) -> pathlib.Path:
+    """Dossier des vues d'un template dans une bibliothèque. Le slug est validé
+    AVANT de bâtir le chemin."""
     try:
         validate_slug(template_slug, "slug de template")
     except ValueError as exc:
         raise TemplateViewError(str(exc)) from exc
-    return yaml_path.parent / f"{template_slug}{VIEWS_DIR_SUFFIX}"
+    return library / f"{template_slug}{VIEWS_DIR_SUFFIX}"
+
+
+def views_dir(yaml_path: pathlib.Path, template_slug: str) -> pathlib.Path:
+    """Dossier des vues d'un template, à côté de son YAML."""
+    return library_views_dir(yaml_path.parent, template_slug)
 
 
 def load_bundle(yaml_path: pathlib.Path) -> TemplateBundle:

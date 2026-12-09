@@ -642,8 +642,9 @@ _TOOLS: list[Tool] = [
             "le même template sur le même workspace est sans danger. "
             "Ne supprime jamais de types existants ni de vues. "
             "Vues : une vue absente du bloc est déposée ; une vue identique au template "
-            "est laissée ; une vue modifiée dans le bloc n'est PAS écrasée sans réponse "
-            "'overwrite' ; une vue supprimée est remise sauf réponse 'skip' ; une vue "
+            "est laissée ; une vue différente du template (modifiée dans le bloc ou "
+            "changée dans le template) n'est PAS écrasée sans réponse 'overwrite' ; "
+            "une vue supprimée est remise sauf réponse 'skip' ; une vue "
             "faite main n'est jamais touchée. dry_run=true annonce tout cela sans rien "
             "écrire : l'appeler d'abord pour connaître les questions (plan ask_*). "
             "require_list_view_decisions=true supprime ces défauts : chaque question "
@@ -689,7 +690,7 @@ _TOOLS: list[Tool] = [
             "est fourni, le template est importé automatiquement avant la création "
             "(idempotent — sans danger si déjà importé). "
             "Les vues de liste du template du type (list_views) sont déposées dans le "
-            "nouveau bloc. "
+            "nouveau bloc ; aucun autre bloc n'est modifié. "
             "slug doit être unique dans le workspace (minuscules, tirets). "
             "parent_slug est optionnel : si fourni, le bloc est enfant d'un autre bloc "
             "(contrainte miroir : le type du bloc doit être enfant du type du parent). "
@@ -2371,13 +2372,20 @@ async def _export_template(template_slug: str) -> list[TextContent]:
 async def _get_template_yaml(template_slug: str) -> list[TextContent]:
     """Définition YAML source (héritage non résolu) d'un template global et ses vues."""
     from docflow.templates import catalog
-    from docflow.templates.envelope import source_payload
+    from docflow.templates.bundle import TemplateViewError
+    from docflow.templates.envelope import TemplateInputError, source_payload
 
     try:
         yaml_file = catalog.find_template_file(template_slug)
     except ValueError as e:
         return _text(errors.err(errors.NOT_FOUND, e))
-    return _text(source_payload(yaml_file))
+    try:
+        payload = source_payload(yaml_file)
+    except (TemplateViewError, TemplateInputError) as e:
+        # Le template existe mais ne se lit pas (slug hors règle de chemin, YAML
+        # devenu invalide) : même refus que le 422 du REST `/source`.
+        return _text(errors.err(errors.INVALID, e))
+    return _text(payload)
 
 
 async def _create_workspace(pool: asyncpg.Pool, args: dict[str, object]) -> list[TextContent]:

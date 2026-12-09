@@ -3,7 +3,8 @@
 Deux moments (I2) :
 - l'import du template (`import_template_views`), dans SA transaction, après
   l'écriture des types : validation des vues contre le workspace, copie au
-  workspace (I3), puis réconciliation des blocs existants ;
+  workspace (I3), puis réconciliation des blocs existants — sauf pour l'import
+  fait par la création d'un bloc, qui ne touche à aucun autre bloc ;
 - la création d'un bloc (`deposit_on_new_block`), dans la transaction de création :
   les vues du template de son type, lues dans la copie I3 — jamais le disque.
 
@@ -67,6 +68,7 @@ async def import_template_views(
     *,
     dry_run: bool,
     require_decisions: bool = False,
+    reconcile_blocks: bool = True,
 ) -> list[PlanItem]:
     """Valide, copie (I3) puis réconcilie. Même chemin en `dry_run`, sans écriture.
 
@@ -74,7 +76,9 @@ async def import_template_views(
     workspace ni le template ne fournissent : l'appelant annule l'import entier.
     `require_decisions` : aucun défaut ne répond à une question — sans réponse,
     l'import réel lève `ListViewDecisionsRequiredError` (le dry_run, qui sert à
-    connaître les questions, ne refuse jamais pour une réponse manquante)."""
+    connaître les questions, ne refuse jamais pour une réponse manquante).
+    `reconcile_blocks=False` : validation et copie seules, aucun bloc existant
+    n'est touché (plan vide)."""
     ordered = [views[slug] for slug in template.list_views]
     types, props = await load_schema(conn, wk)
     _add_template_types(types, props, resolved)
@@ -90,6 +94,8 @@ async def import_template_views(
             )
     if not dry_run:
         await store.replace_workspace_copy(conn, wk, template.template, ordered)
+    if not reconcile_blocks:
+        return []
     blocks = await store.template_blocks(conn, wk, template.template, [rt.slug for rt in resolved])
     parents = await store.type_parents(conn, wk)
     for rt in resolved:  # en dry_run, les types du template ne sont pas encore écrits
@@ -179,11 +185,16 @@ async def _plan(
     blocks: Sequence[store.BlockRef],
     parents: Mapping[str, str | None],
 ) -> list[_Step]:
-    """Bloc × vue (I1), classés par la table de décision. Lecture seule."""
+    """Bloc × vue (I1), classés par la table de décision. Lecture seule.
+
+    Une vue « faite main » est une vue du bloc sans trace de dépôt de ce template :
+    un dépôt suffixé (`backlog-2`) n'en est pas une, même si le slug propre d'une
+    autre vue du template l'égale."""
     if not views or not blocks:
         return []
     block_ids = [b.id for b in blocks]
     traces = await store.traces(conn, block_ids, template_slug)
+    deposited = {(bid, t.document_ref) for (bid, _), t in traces.items() if t.document_ref}
     held = await store.view_slugs(conn, block_ids)
     current = await store.current_views(
         conn, [t.document_ref for t in traces.values() if t.document_ref is not None]
@@ -202,7 +213,7 @@ async def _plan(
                 view,
                 trace,
                 view_fingerprint(content) if content is not None else None,
-                holder is not None and holder != own,
+                holder is not None and (block.id, holder) not in deposited,
             )
             item.document_slug = slug
             steps.append(_Step(item, block, view, trace))
@@ -222,20 +233,20 @@ async def _execute(
     Les slugs promis dans ce passage sont retenus : à blanc, deux dépôts de même
     base ne s'annoncent pas sous le même slug ; en réel, la base les voit déjà."""
     promised: set[str] = set()
-    promised_in_block: set[tuple[uuid.UUID, str]] = set()
     for step in steps:
         item = step.item
         if item.action in ("deposited", "restored"):
-            # Re-vérification juste avant d'écrire : le slug a pu être pris depuis le
-            # plan (par un autre dépôt de ce passage). Une vue présente reste intacte.
-            key = (step.block.id, step.view.slug)
-            if key in promised_in_block or await store.slug_taken_in_block(conn, *key):
+            # Re-vérification juste avant d'écrire : une vue faite main a pu prendre
+            # le slug depuis le plan ; elle reste intacte. Un dépôt de ce template
+            # (de ce passage compris) n'en est jamais une : il ne fait que suffixer.
+            if await store.manual_view_holds_slug(
+                conn, step.block.id, step.view.slug, template_slug
+            ):
                 item.plan, item.action, item.decision = "skipped_manual", "none", None
                 continue
             suffix = await next_free_child_suffix(conn, wk, None, step.view.slug, promised)
             slug = step.view.slug if suffix == 0 else f"{step.view.slug}-{suffix}"
             promised.add(slug)
-            promised_in_block.add((step.block.id, slug))
             item.document_slug = slug
             if not dry_run:
                 await _deposit(conn, wk, template_slug, step, slug)

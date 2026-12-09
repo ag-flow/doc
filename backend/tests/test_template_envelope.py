@@ -231,3 +231,31 @@ async def test_mcp_get_template_yaml_rend_les_vues(lib: pathlib.Path) -> None:
     assert set(out["views"]) == {"backlog", "documentation"}
     tool = next(t for t in _TOOLS if t.name == "get_template_yaml")
     assert "views" in (tool.description or "")
+
+
+# ── Template dont le slug ne peut pas nommer un chemin ──────────────────────
+
+
+def _unpathable(lib: pathlib.Path) -> str:
+    """Template posé à la main dans la bibliothèque, qui cite des vues mais dont le
+    slug ne passe pas la règle de chemin : son dossier de vues ne peut se nommer."""
+    slug = "Vues.Demo"
+    (lib / "vues-hors-regle.yaml").write_text(_source(lib, slug=slug), encoding="utf-8")
+    return slug
+
+
+async def test_mcp_get_template_yaml_slug_hors_regle_erreur_structuree(lib: pathlib.Path) -> None:
+    out = json.loads((await _get_template_yaml(_unpathable(lib)))[0].text)
+    assert out["error_code"] == "invalid"
+    assert "Vues.Demo" in out["error"]
+
+
+async def test_rest_slug_hors_regle_refus_propre_jamais_500(lib: pathlib.Path) -> None:
+    slug = _unpathable(lib)
+    for route in (
+        files_router.get_template_source(slug),
+        files_router.download_template(slug),
+        tr.export_template(slug),
+    ):
+        err = await _refused(route)
+        assert "Vues.Demo" in str(err.detail)

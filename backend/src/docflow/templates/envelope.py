@@ -23,6 +23,7 @@ from docflow.documents.slug import validate_document_slug
 from docflow.templates.bundle import (
     TemplateBundle,
     TemplateView,
+    library_views_dir,
     parse_view,
     require_views,
     view_file,
@@ -112,6 +113,25 @@ def stored_view_texts(yaml_path: pathlib.Path, template: Template) -> dict[str, 
         if path.is_file():
             texts[slug] = path.read_text(encoding="utf-8")
     return texts
+
+
+def stored_view_slugs(library: pathlib.Path, template_slug: str) -> list[str]:
+    """Vues présentes dans le dossier de vues d'un template, citées ou non.
+
+    Le slug du template est validé avant de bâtir le chemin (`TemplateViewError`
+    sinon) ; chaque nom de fichier l'est comme slug de vue avant d'être retenu — un
+    fichier dont le nom ne peut être un slug de vue n'est pas une vue."""
+    directory = library_views_dir(library, template_slug)
+    if not directory.is_dir():
+        return []
+    slugs: list[str] = []
+    for path in sorted(directory.glob("*.yaml")):
+        try:
+            validate_view_slug(path.stem)
+        except ValueError:
+            continue
+        slugs.append(path.stem)
+    return slugs
 
 
 def source_payload(yaml_path: pathlib.Path) -> dict[str, Any]:

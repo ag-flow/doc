@@ -484,7 +484,13 @@ async def _run_import_tx(
     views: Mapping[str, TemplateView] | None = None,
     list_view_decisions: ListViewDecisions | None = None,
     require_list_view_decisions: bool = False,
+    reconcile_blocks: bool = True,
 ) -> ImportReport:
+    """Corps de l'import, dans la transaction de l'appelant.
+
+    `reconcile_blocks=False` (import fait par la création d'un bloc) : aucun bloc
+    existant n'est touché, et les vues ne suivent que la version appliquée — la
+    copie I3 n'est réécrite que si l'import n'est pas no_op (cf. `block_import`)."""
     # Une vue citée sans son contenu refuse le template avant toute lecture.
     require_views(template, views or {})
 
@@ -502,6 +508,7 @@ async def _run_import_tx(
                 list_view_decisions or {},
                 dry_run=dry_run,
                 require_decisions=require_list_view_decisions,
+                reconcile_blocks=reconcile_blocks,
             )
         except asyncpg.UniqueViolationError as e:
             raise ConcurrentImportError(
@@ -540,8 +547,9 @@ async def _run_import_tx(
             # les imports antérieurs à la colonne source_template n'ont pas
             # de provenance — l'estampiller même quand l'import est no_op.
             await _stamp_provenance(conn, wk, template.template, type_slugs)
-        # La réconciliation des vues tourne aussi sur un import no_op.
-        plan = await _views_plan()
+        # La réconciliation des vues tourne aussi sur un import no_op — sauf sans
+        # réconciliation des blocs : aucune version importée, aucune vue touchée.
+        plan = await _views_plan() if reconcile_blocks else []
         return ImportReport(dry_run=dry_run, no_op=True, diff=diff, list_view_plan=plan)
 
     if diff.has_conflict:
@@ -550,6 +558,17 @@ async def _run_import_tx(
     if dry_run:
         plan = await _views_plan()
         return ImportReport(dry_run=True, no_op=False, diff=diff, list_view_plan=plan)
+
+    # La version se réclame AVANT toute écriture : un import concurrent qui a
+    # enregistré une version plus récente depuis `_fetch_version` est refusé ici,
+    # sans qu'aucun type ni aucune vue n'ait été écrit. L'atomicité n'en dépend
+    # pas — tout partage la transaction de l'appelant, qu'un échec ultérieur
+    # (types, vues) annule avec cet enregistrement.
+    if not await _record_import(conn, wk, template.template, template.version):
+        raise VersionConflictError(
+            "régression de version interdite : un import concurrent a enregistré"
+            f" une version plus récente que {template.version}"
+        )
 
     try:
         await _write_types(conn, wk, template.template, resolved, diff)
@@ -565,11 +584,4 @@ async def _run_import_tx(
     # (types/propriétés créés par _write_types en SQL direct).
     await log_structure_change(conn, uuid.UUID(wk), "template", "U")
     plan = await _views_plan()
-
-    if not await _record_import(conn, wk, template.template, template.version):
-        raise VersionConflictError(
-            "régression de version interdite : un import concurrent a enregistré"
-            f" une version plus récente que {template.version}"
-        )
-
     return ImportReport(dry_run=False, no_op=False, diff=diff, applied=True, list_view_plan=plan)

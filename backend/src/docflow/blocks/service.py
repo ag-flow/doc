@@ -177,20 +177,16 @@ async def _auto_import_template(
 
     Partagé par REST et MCP (la logique vivait avant dans la couche transport MCP,
     d'où une divergence de traitement d'erreurs). Comportement de référence du
-    chemin MCP conservé : import idempotent, `VersionConflictError` non bloquante
-    (version antérieure ou égale déjà installée), conflits remontés AVANT toute
-    création de bloc. Import et INSERT partagent la transaction : si la création du
-    bloc échoue ensuite (slug déjà pris), l'import est annulé — jamais d'état partiel.
+    chemin MCP conservé : import idempotent, version plus récente déjà installée
+    non bloquante, conflits remontés AVANT toute création de bloc. Import et INSERT
+    partagent la transaction : si la création du bloc échoue ensuite (slug déjà
+    pris), l'import est annulé — jamais d'état partiel. Aucun autre bloc n'est
+    modifié (cf. `templates.block_import`).
     """
     from docflow.templates import catalog
+    from docflow.templates.block_import import import_for_new_block
     from docflow.templates.bundle import TemplateViewError
-    from docflow.templates.importer import (
-        ConcurrentImportError,
-        ImportConflictError,
-        VersionConflictError,
-        _run_import_tx,
-    )
-    from docflow.templates.inheritance import resolve
+    from docflow.templates.importer import ConcurrentImportError, ImportConflictError
 
     try:
         # Le template ET ses vues de liste (T5) : l'import en fait la copie au
@@ -201,14 +197,8 @@ async def _auto_import_template(
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
-    template = bundle.template
-    resolved = resolve(template)
     try:
-        await _run_import_tx(
-            conn, str(wk), ws_slug, template, resolved, dry_run=False, views=bundle.views
-        )
-    except VersionConflictError:
-        pass  # version antérieure/égale déjà installée — on continue (idempotent)
+        await import_for_new_block(conn, wk, ws_slug, bundle)
     except ConcurrentImportError as exc:
         raise HTTPException(status_code=409, detail=f"import template : {exc}") from exc
     except ImportConflictError as exc:

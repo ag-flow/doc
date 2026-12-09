@@ -19,6 +19,7 @@ from fastapi import HTTPException
 import docflow.templates.router as tr
 from docflow.mcp.server import _TOOLS, _import_template
 from docflow.templates import catalog
+from docflow.templates.list_view_schemas import DECISIONS_JSON_SCHEMA
 from tests.list_view_helpers import WS, install_then_delete, views_in
 
 # ── REST ────────────────────────────────────────────────────────────────────
@@ -140,3 +141,14 @@ async def test_mcp_drapeau_refuse_avec_plan_puis_defaut_sans_drapeau(
     assert await views_in(db_pool, "epics") == []
     applied = json.loads((await _import_template(db_pool, args))[0].text)
     assert [p["action"] for p in applied["list_view_plan"] if p["block"] == "epics"] == ["restored"]
+
+
+# ── Textes du contrat ───────────────────────────────────────────────────────
+
+
+def test_textes_disent_vue_differente_quelle_que_soit_l_origine() -> None:
+    """`ask_overwrite` = vue différente du template : modifiée dans le bloc OU changée
+    dans le template. Les textes ne doivent pas la réduire au premier cas."""
+    tool = next(t for t in _TOOLS if t.name == "import_template")
+    for text in (tool.description or "", DECISIONS_JSON_SCHEMA["description"]):
+        assert "modifiée dans le bloc ou changée dans le template" in text

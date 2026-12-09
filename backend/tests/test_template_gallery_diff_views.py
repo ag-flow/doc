@@ -109,3 +109,27 @@ async def test_diff_template_non_installe_toutes_les_vues_sont_nouvelles(
     out = await _diff()
     assert out.installed_version is None
     assert out.new_views == ["backlog", "documentation"]
+
+
+async def test_diff_annonce_les_fichiers_locaux_non_cites_que_le_pull_supprimera(
+    served: dict[str, str], lib: pathlib.Path
+) -> None:
+    """Le pull remplace le dossier de vues entier : un fichier `<vue>.yaml` local que
+    la version distante ne cite pas disparaît, cité localement ou non."""
+    folder = lib / "vues-demo.views"
+    (folder / "brouillon.yaml").write_text(_BUGS)  # non cité par le template local
+    (folder / "Pas Une Vue.yaml").write_text(_BUGS)  # nom hors règle : pas une vue
+    _remote_version(served, version=2, list_views=["backlog"])
+    out = await _diff()
+    assert out.removed_views == ["brouillon", "documentation"]
+    assert out.new_views == [] and out.changed_views == []
+
+
+async def test_diff_fichier_local_non_cite_que_la_galerie_cite_est_nouveau(
+    served: dict[str, str], lib: pathlib.Path
+) -> None:
+    (lib / "vues-demo.views" / "bugs.yaml").write_text(_BUGS)  # présent, non cité
+    _remote_version(served, version=2, list_views=["backlog", "documentation", "bugs"])
+    served[f"{_BASE}/vues-demo.views/bugs.yaml"] = _BUGS
+    out = await _diff()
+    assert (out.new_views, out.removed_views) == (["bugs"], [])
