@@ -528,7 +528,7 @@ requires-dist = [
     { name = "cryptography", specifier = ">=42.0.0" },
     { name = "fastapi", specifier = ">=0.115.0" },
     { name = "gitpython", specifier = ">=3.1.50" },
-    { name = "harpocrate", url = "https://vault.yoops.org/v1/sdk/by-filename/harpocrate-0.8.0-py3-none-any.whl" },
+    { name = "harpocrate", specifier = ">=0.8.0" },
     { name = "httpx", specifier = ">=0.28.0" },
     { name = "joserfc", specifier = ">=1.7.1" },
     { name = "markdown", specifier = ">=3.10.2" },
@@ -655,7 +655,7 @@ wheels = [
 [[package]]
 name = "harpocrate"
 version = "0.8.0"
-source = { url = "https://vault.yoops.org/v1/sdk/by-filename/harpocrate-0.8.0-py3-none-any.whl" }
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "argon2-cffi" },
     { name = "bcrypt" },
@@ -666,27 +666,10 @@ dependencies = [
     { name = "joserfc" },
     { name = "pydantic" },
 ]
+sdist = { url = "https://files.pythonhosted.org/packages/b9/52/909a0f6195ab665d981f989184a3fe6a6ac65acb912190508999dd0c5a0f/harpocrate-0.8.0.tar.gz", hash = "sha256:ec7a987cdb70da2fb60d670865186b84dd92ecff42500b3b9aeb7f621bb560e4", size = 56043, upload-time = "2026-10-20T17:11:52.648Z" }
 wheels = [
-    { url = "https://vault.yoops.org/v1/sdk/by-filename/harpocrate-0.8.0-py3-none-any.whl", hash = "sha256:c20df05fa2ae6808362e8f79f3e69a88de56e6f706cd69658c9d8a8fb996c412" },
+    { url = "https://files.pythonhosted.org/packages/6d/24/71f5cf9c31e5bb24f66c5a1a8b2966c4064c4c7d89aca7eaaad26056caf0/harpocrate-0.8.0-py3-none-any.whl", hash = "sha256:1cd64d21e8175f9696535f431c7adf17c94faefbcee584b8966f596e9af72ee5", size = 45240, upload-time = "2026-10-20T17:11:51.48Z" },
 ]
-
-[package.metadata]
-requires-dist = [
-    { name = "argon2-cffi", specifier = ">=23" },
-    { name = "bcrypt", specifier = ">=4.1" },
-    { name = "cachetools", specifier = ">=5.3" },
-    { name = "click", specifier = ">=8.1" },
-    { name = "cryptography", specifier = ">=42" },
-    { name = "httpx", specifier = ">=0.27" },
-    { name = "joserfc", specifier = ">=1.7" },
-    { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.9" },
-    { name = "pydantic", specifier = ">=2.6" },
-    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
-    { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.23" },
-    { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.3" },
-    { name = "types-cachetools", marker = "extra == 'dev'", specifier = ">=5.3" },
-]
-provides-extras = ["dev"]
 
 [[package]]
 name = "httpcore"
