@@ -68,6 +68,7 @@ function page(items: ListViewItem[], extra: Partial<ListViewRows> = {}): ListVie
     total: items.length,
     has_next: false,
     items,
+    filters: [],
     ...extra,
   }
 }
@@ -103,7 +104,7 @@ describe('ListViewTable', () => {
     expect(screen.getByTestId('lv-row-T-x')).toHaveTextContent('Tâche')
     expect(screen.getByTestId('list-view-count')).toHaveTextContent('2 objets')
     expect(listViewsApi.rows).toHaveBeenCalledWith('ws', 'blk', 'v1', {
-      page: 1, pageSize: 50, sort: 'title', dir: 'asc',
+      page: 1, pageSize: 50, sort: 'title', dir: 'asc', tags: {},
     })
   })
 
@@ -126,13 +127,13 @@ describe('ListViewTable', () => {
     fireEvent.click(await screen.findByTestId('lv-sort-statut'))
     await waitFor(() =>
       expect(listViewsApi.rows).toHaveBeenLastCalledWith('ws', 'blk', 'v1', {
-        page: 1, pageSize: 50, sort: 'statut', dir: 'asc',
+        page: 1, pageSize: 50, sort: 'statut', dir: 'asc', tags: {},
       }),
     )
     fireEvent.click(screen.getByTestId('lv-sort-statut'))
     await waitFor(() =>
       expect(listViewsApi.rows).toHaveBeenLastCalledWith('ws', 'blk', 'v1', {
-        page: 1, pageSize: 50, sort: 'statut', dir: 'desc',
+        page: 1, pageSize: 50, sort: 'statut', dir: 'desc', tags: {},
       }),
     )
     expect(screen.getByTestId('lv-sort-statut')).toHaveAttribute('aria-sort', 'descending')

@@ -1,4 +1,4 @@
-"""Forme de réponse du rendu d'une vue de liste (épic Vues de liste, T2)."""
+"""Forme de réponse du rendu d'une vue de liste (épic Vues de liste, T2 et T3)."""
 
 from __future__ import annotations
 
@@ -21,6 +21,31 @@ class ListViewColumn(BaseModel):
 
     slug: str
     label: str
+
+
+class ListViewFilterValue(BaseModel):
+    """Un tag d'un filtre : une valeur autorisée de la propriété, pour le type visé."""
+
+    slug: str
+    label: str
+    color: str | None = None
+
+
+class ListViewFilter(BaseModel):
+    """Un filtre déclaré par la vue, avec ses tags et ceux qui sont actifs (T3).
+
+    Il n'agit que sur les objets de `type_slug`. Ses tags sont relus à chaque
+    rendu : une valeur ajoutée à la propriété depuis l'écriture de la vue y
+    apparaît sans retoucher la vue."""
+
+    #: Rang du filtre dans la vue : c'est par lui que la requête désigne ses tags actifs.
+    index: int
+    type_slug: str
+    type_label: str
+    property: str
+    label: str
+    values: list[ListViewFilterValue]
+    active: list[str] = Field(default_factory=list)
 
 
 class ListViewItem(BaseModel):
@@ -53,3 +78,5 @@ class ListViewRows(BaseModel):
     total: int
     has_next: bool
     items: list[ListViewItem]
+    #: Filtres de la vue, dans l'ordre où elle les déclare ; vide si elle n'en a pas.
+    filters: list[ListViewFilter] = Field(default_factory=list)

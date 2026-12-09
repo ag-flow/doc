@@ -13,6 +13,7 @@ import uuid
 from dataclasses import dataclass
 
 from docflow.documents.block_query import _Params
+from docflow.list_views.render_filters import ActiveFilter, filter_predicate
 from docflow.list_views.render_schemas import TITLE_SORT
 
 _COLUMNS = (
@@ -64,22 +65,30 @@ def _sort_parts(sort: Sort, p: _Params) -> tuple[str, str]:
 
 
 def _first_level_where(
-    p: _Params, block_id: uuid.UUID, types_in: list[str] | None, roots_only: bool
+    p: _Params,
+    block_id: uuid.UUID,
+    types_in: list[str] | None,
+    roots_only: bool,
+    filters: list[ActiveFilter],
 ) -> str:
     where = [f"d.data_block_ref = {p.add(block_id)}", "NOT d.is_list_view"]
     if types_in is not None:
         where.append(f"ft.slug = ANY({p.add(types_in)}::text[])")
     if roots_only:
         where.append("d.parent IS NULL")
+    where.append(filter_predicate(p, filters))
     return " AND ".join(where)
 
 
 def first_level_count(
-    block_id: uuid.UUID, types_in: list[str] | None, roots_only: bool
+    block_id: uuid.UUID,
+    types_in: list[str] | None,
+    roots_only: bool,
+    filters: list[ActiveFilter],
 ) -> tuple[str, list[object]]:
-    """Nombre d'objets du niveau 1 : la base de la pagination."""
+    """Nombre d'objets du niveau 1 (filtres compris) : la base de la pagination."""
     p = _Params()
-    where = _first_level_where(p, block_id, types_in, roots_only)
+    where = _first_level_where(p, block_id, types_in, roots_only, filters)
     sql = (
         "SELECT count(*) FROM document d"
         " LEFT JOIN functional_type ft ON ft.id = d.functional_type_ref"
@@ -92,15 +101,17 @@ def first_level_page(
     block_id: uuid.UUID,
     types_in: list[str] | None,
     roots_only: bool,
+    filters: list[ActiveFilter],
     sort: Sort,
     page: int,
     page_size: int,
 ) -> tuple[str, list[object]]:
     """Une page du niveau 1 : les objets des types cités, où qu'ils soient dans le
     bloc (épic D16) ; sans `IN`, tout le bloc — ou ses racines quand la vue a des
-    niveaux suivants, pour qu'un objet n'y apparaisse pas deux fois."""
+    niveaux suivants, pour qu'un objet n'y apparaisse pas deux fois. Un objet
+    masqué par un filtre n'y est pas, ni donc ce qui en dépend."""
     p = _Params()
-    where = _first_level_where(p, block_id, types_in, roots_only)
+    where = _first_level_where(p, block_id, types_in, roots_only, filters)
     join, order = _sort_parts(sort, p)
     sql = (
         f"SELECT {_COLUMNS} FROM document d"
@@ -112,7 +123,11 @@ def first_level_page(
 
 
 def next_level(
-    block_id: uuid.UUID, parents: list[uuid.UUID], types_in: list[str] | None, sort: Sort
+    block_id: uuid.UUID,
+    parents: list[uuid.UUID],
+    types_in: list[str] | None,
+    filters: list[ActiveFilter],
+    sort: Sort,
 ) -> tuple[str, list[object]]:
     """Le niveau suivant : pour chaque parent, ses descendants LES PLUS PROCHES des
     types cités (sans `IN` : ses enfants directs), triés à l'intérieur du parent.
@@ -120,11 +135,15 @@ def next_level(
     La descente s'arrête au premier objet retenu : ce qui est sous lui relève du
     niveau d'après. Elle ne traverse pas non plus un autre parent du même niveau,
     qui porte lui-même ses descendants : un objet n'apparaît qu'une fois par niveau.
+
+    Les filtres s'appliquent aux objets retenus : un objet masqué disparaît avec ce
+    qui dépend de lui, son parent reste affiché, même vide.
     """
     p = _Params()
     blk, par, tin = p.add(block_id), p.add(parents), p.add(types_in)
     hit = f"coalesce({tin}::text[] IS NULL OR ft.slug = ANY({tin}::text[]), false)"
     join, order = _sort_parts(sort, p)
+    kept = filter_predicate(p, filters)
     sql = f"""
 WITH RECURSIVE walk AS (
     SELECT d.doc_technical_key AS id, d.parent AS anchor, {hit} AS hit
@@ -143,7 +162,7 @@ SELECT w.anchor, {_COLUMNS}
 FROM walk w
 JOIN document d ON d.doc_technical_key = w.id
 LEFT JOIN functional_type ft ON ft.id = d.functional_type_ref{join}
-WHERE w.hit
+WHERE w.hit AND {kept}
 ORDER BY w.anchor, {order}
 """
     return sql, p.values

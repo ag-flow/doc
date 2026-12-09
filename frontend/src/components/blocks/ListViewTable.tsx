@@ -6,6 +6,11 @@
  * fait sur la seule page chargée serait faux. Le niveau 1 se charge par pages
  * (« Charger plus ») ; les niveaux suivants arrivent complets, dépliés.
  *
+ * Les filtres de la vue (T3) s'affichent en tags au-dessus de la grille ; un tag
+ * actif est envoyé au serveur, qui filtre. Aucun tag n'est actif à l'ouverture
+ * d'une vue, et les tags actifs ne sont pas mémorisés : rien n'est masqué sans
+ * un geste de l'utilisateur.
+ *
  * Une vue devenue invalide (type ou propriété supprimé depuis) n'affiche pas
  * une grille vide : elle dit quoi corriger et propose de revenir à la vue par
  * défaut, ou d'ouvrir la vue pour la corriger.
@@ -15,28 +20,27 @@ import { useMemo, useState } from 'react'
 import { keepPreviousData, useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { ArrowDown, ArrowSquareOut, ArrowUp } from '@phosphor-icons/react'
+import { ArrowDown, ArrowUp } from '@phosphor-icons/react'
 import {
   ApiError,
   listViewsApi,
   type FunctionalTypeRich,
-  type ListViewColumn,
+  type ListViewActiveTags,
   type ListViewRows,
-  type PropertyDefRich,
 } from '../../lib/api'
 import { formatApiError } from '../../lib/apiErrorText'
 import {
   DEFAULT_LIST_VIEW_SORT,
   TITLE_SORT,
-  listViewCell,
   nextListViewSort,
+  toggleListViewTag,
   visibleListViewLines,
-  type ListViewLine,
   type ListViewSort,
 } from '../../lib/listViewRows'
 import { Button } from '../ui/button'
 import { EmptyState, TableSkeleton } from '../ui/states'
-import { InlinePropertyCell } from '../InlinePropertyCell'
+import { ListViewFilterBar } from './ListViewFilterBar'
+import { ListViewRow, type ListViewTypeIndex } from './ListViewRow'
 
 const PAGE_SIZE = 50
 
@@ -57,15 +61,17 @@ export function ListViewTable({ ws, block, viewId, types, onReset }: Props) {
   const [sort, setSort] = useState<ListViewSort>(DEFAULT_LIST_VIEW_SORT)
   // Tout est déplié à l'arrivée : on ne retient que ce que l'utilisateur replie.
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
+  const [tags, setTags] = useState<ListViewActiveTags>({})
 
   const rows = useInfiniteQuery<ListViewRows>({
-    queryKey: ['list-view-rows', ws, block, viewId, sort.key, sort.dir],
+    queryKey: ['list-view-rows', ws, block, viewId, sort.key, sort.dir, tags],
     queryFn: ({ pageParam }) =>
       listViewsApi.rows(ws, block, viewId, {
         page: pageParam as number,
         pageSize: PAGE_SIZE,
         sort: sort.key,
         dir: sort.dir,
+        tags,
       }),
     initialPageParam: 1,
     getNextPageParam: (last) => (last.has_next ? last.page + 1 : undefined),
@@ -73,7 +79,7 @@ export function ListViewTable({ ws, block, viewId, types, onReset }: Props) {
   })
 
   const typeIndex = useMemo(() => {
-    const m = new Map<string, { label: string; props: Map<string, PropertyDefRich> }>()
+    const m: ListViewTypeIndex = new Map()
     for (const ty of types) {
       m.set(ty.slug, {
         label: ty.label,
@@ -157,11 +163,27 @@ export function ListViewTable({ ws, block, viewId, types, onReset }: Props) {
 
   return (
     <div data-testid="list-view-table">
+      {/* Au-dessus de l'état vide aussi : c'est là qu'on relâche un filtre. */}
+      <ListViewFilterBar
+        filters={first.filters}
+        active={tags}
+        onTag={(index, slug) => setTags((prev) => toggleListViewTag(prev, index, slug))}
+      />
       <div className="mb-4 text-[13px] text-ink/[0.55]" data-testid="list-view-count">
         {t('listViews.count', { count: first.total })}
       </div>
       {first.total === 0 ? (
-        <EmptyState testId="list-view-empty" message={t('listViews.empty')} />
+        <EmptyState
+          testId="list-view-empty"
+          message={Object.keys(tags).length > 0 ? t('listViews.emptyFiltered') : t('listViews.empty')}
+          action={
+            Object.keys(tags).length > 0 ? (
+              <Button variant="secondary" onClick={() => setTags({})} data-testid="lv-clear-tags">
+                {t('listViews.clearTags')}
+              </Button>
+            ) : undefined
+          }
+        />
       ) : (
         <div className={`-mx-6 overflow-x-auto px-6 ${rows.isFetching ? 'opacity-60' : ''}`}>
           <table className="table">
@@ -175,7 +197,7 @@ export function ListViewTable({ ws, block, viewId, types, onReset }: Props) {
             </thead>
             <tbody>
               {lines.map((line) => (
-                <Row
+                <ListViewRow
                   key={line.item.id}
                   line={line}
                   ws={ws}
@@ -205,89 +227,5 @@ export function ListViewTable({ ws, block, viewId, types, onReset }: Props) {
         </div>
       )}
     </div>
-  )
-}
-
-interface RowProps {
-  line: ListViewLine
-  ws: string
-  block: string
-  columns: ListViewColumn[]
-  typeIndex: Map<string, { label: string; props: Map<string, PropertyDefRich> }>
-  isCollapsed: boolean
-  onToggle: (id: string) => void
-  onOpen: (id: string) => void
-  onSaved: () => void
-}
-
-function Row({ line, ws, block, columns, typeIndex, isCollapsed, onToggle, onOpen, onSaved }: RowProps) {
-  const { t } = useTranslation()
-  const { item, depth } = line
-  const type = item.functional_type_slug ? typeIndex.get(item.functional_type_slug) : undefined
-  return (
-    <tr className="cursor-pointer" onClick={() => onOpen(item.id)} data-testid={`lv-row-${item.id}`}>
-      <td>
-        <div className="flex items-center gap-1" style={{ paddingLeft: `${depth * 16}px` }}>
-          {item.children.length > 0 ? (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                onToggle(item.id)
-              }}
-              className="w-4 cursor-pointer border-0 bg-transparent p-0 text-gray-500"
-              aria-label={isCollapsed ? t('listViews.expand') : t('listViews.collapse')}
-              aria-expanded={!isCollapsed}
-              data-testid={`lv-toggle-${item.id}`}
-            >
-              {isCollapsed ? '▸' : '▾'}
-            </button>
-          ) : (
-            <span className="w-4" />
-          )}
-          <span className="text-sm font-medium">{item.title}</span>
-        </div>
-      </td>
-      <td>
-        <span className="text-xs text-ink/[0.55]">{type?.label ?? item.functional_type_slug ?? '—'}</span>
-      </td>
-      {columns.map((c) => {
-        // La colonne n'a de sens que pour les types qui portent la propriété :
-        // ailleurs la cellule reste vide, sans contrôle d'édition.
-        const def = type?.props.get(c.slug)
-        const pv = listViewCell(item, c.slug)
-        return (
-          <td key={c.slug} data-testid={`lv-cell-${item.id}-${c.slug}`}>
-            {def && (
-              <InlinePropertyCell
-                ws={ws}
-                docId={item.id}
-                propSlug={c.slug}
-                propType={def.type}
-                value={pv?.value ?? null}
-                allowedSlug={pv?.allowed_value_slug ?? null}
-                allowedValues={def.allowed_values}
-                editable={!def.behavior}
-                onSaved={onSaved}
-              />
-            )}
-          </td>
-        )
-      })}
-      <td>
-        <div className="flex justify-end" onClick={(e) => e.stopPropagation()}>
-          <a
-            href={`/ws/${ws}/blocs/${block}/documents/${item.id}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-ink/[0.4] hover:text-accent-700"
-            title={t('documents.openNewTab')}
-            data-testid={`lv-open-newtab-${item.id}`}
-          >
-            <ArrowSquareOut size={14} weight="duotone" />
-          </a>
-        </div>
-      </td>
-    </tr>
   )
 }

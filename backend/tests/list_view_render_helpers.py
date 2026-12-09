@@ -77,7 +77,16 @@ TEMPLATE: dict[str, Any] = {
             "label": "Tâche",
             "parent": "lot",
             "properties": [
-                _STATUT,
+                # Même slug que chez `lot`, autres valeurs : un filtre montre
+                # celles de SON type.
+                {
+                    **_STATUT,
+                    "allowed_values": [
+                        {"slug": "a_faire", "label": "À faire", "position": 0},
+                        {"slug": "fait", "label": "Fait", "position": 1},
+                        {"slug": "bloque", "label": "Bloqué", "position": 2},
+                    ],
+                },
                 {"slug": "estimation", "label": "Estimation", "type": "int"},
             ],
         },
@@ -148,6 +157,7 @@ async def rows(
     page_size: int = 50,
     sort: str = "title",
     direction: SortDir = "asc",
+    filters: list[str] | None = None,
 ) -> ListViewRows:
     return await render.render_view(
         pool,
@@ -158,6 +168,7 @@ async def rows(
         page_size=page_size,
         sort=sort,
         direction=direction,
+        active_filters=filters,
     )
 
 

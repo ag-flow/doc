@@ -771,6 +771,9 @@
     "count_one": "{{count}} objet",
     "count_other": "{{count}} objets",
     "empty": "Aucun objet ne correspond à cette vue.",
+    "emptyFiltered": "Aucun objet ne correspond aux tags actifs.",
+    "clearTags": "Désactiver tous les tags",
+    "filterOf": "Filtre {{type}} · {{property}}",
     "loadMore": "Charger plus",
     "expand": "Déplier",
     "collapse": "Replier"

@@ -66,9 +66,12 @@ async def view_rows(
     page_size: int = Query(50, ge=1, le=100),
     sort: str = Query(TITLE_SORT, min_length=1, max_length=100),
     direction: SortDir = Query("asc", alias="dir"),
+    f: list[str] = Query(default_factory=list),
     _: AuthUser = Depends(require_authenticated),
 ) -> ListViewRows:
-    """Une page de la vue : niveau 1 paginé, niveaux suivants complets, tri serveur."""
+    """Une page de la vue : niveau 1 paginé, niveaux suivants complets, tri serveur.
+
+    `f=<rang>:<valeur>,<valeur>` (répétable) : tags actifs du filtre de ce rang."""
     check_api_key_scope(request, ws_slug, block_slug)
     return await render.render_view(
         request.app.state.pool,
@@ -79,4 +82,5 @@ async def view_rows(
         page_size=page_size,
         sort=sort,
         direction=direction,
+        active_filters=f,
     )

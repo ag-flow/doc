@@ -39,6 +39,7 @@ const ROWS: ListViewRows = {
   page_size: 50,
   total: 1,
   has_next: false,
+  filters: [],
   items: [
     {
       id: 'l1',

@@ -229,6 +229,7 @@ Ce que montre une vue :
 - **Colonnes** : celles des types que la vue peut montrer, dans l'ordre de déclaration. Deux colonnes de même slug n'en font qu'une, au libellé du premier type qui la déclare. Une cellule reste vide pour un type qui ne porte pas la propriété. Les valeurs s'éditent en place.
 - **Tri** : par le serveur, jamais sur la seule page chargée. Par titre (défaut, croissant) ou par une colonne de la vue ; les valeurs autorisées dans leur ordre, les nombres et les dates comme tels ; sans valeur en dernier, dans les deux sens. Le tri s'applique à chaque niveau, à l'intérieur de chaque parent : un enfant ne sort jamais de son parent.
 - **Pagination** : le niveau 1 par pages (« Charger plus ») ; les niveaux suivants arrivent complets.
+- **Filtres en tête** (`filters:` de la vue, affichage `tags`) : une rangée de tags par filtre, un tag par valeur de la propriété **pour le type visé**, relue à chaque affichage (une valeur ajoutée depuis apparaît). Un filtre n'agit que sur les objets de son type, à n'importe quel niveau : plusieurs tags actifs d'un filtre = l'une des valeurs ; deux filtres sur un même type se cumulent ; un objet d'un autre type n'est jamais masqué. Un objet masqué l'est avec ce qui dépend de lui ; son parent reste affiché, même vide. Aucun tag n'est actif à l'ouverture, et les tags actifs ne sont pas mémorisés. Filtrage par le serveur, donc juste au-delà d'une page, tri conservé.
 
 La vue est revalidée à chaque affichage. Si un type ou une propriété cité a été supprimé depuis, elle répond 422 `{code: list_view_invalid, message, issues}` ; l'écran dit quoi corriger et propose de revenir à la vue par défaut.
 
@@ -237,9 +238,10 @@ GET  /api/workspaces/{ws}/blocks/{bloc}/list-views             ← vues du bloc
 POST /api/workspaces/{ws}/blocks/{bloc}/list-views             ← créer une vue
 GET  /api/workspaces/{ws}/blocks/{bloc}/list-views/{id}/rows   ← une page de la vue
        ?page=1&page_size=50 (≤ 100)&sort=title|<colonne>&dir=asc|desc
+       &f=<rang du filtre>:<valeur>,<valeur>   (répétable : un par filtre actif)
 ```
 
-`/rows` : 404 si la vue n'est pas une vue de ce bloc, 422 si le tri n'est ni `title` ni une colonne de la vue. Droits de lecture du bloc.
+`/rows` : 404 si la vue n'est pas une vue de ce bloc, 422 si le tri n'est ni `title` ni une colonne de la vue, ou si un `f` est illisible, vise un rang que la vue ne déclare pas ou une valeur absente des tags du filtre. La réponse porte `filters` : pour chaque filtre, son type, sa propriété, ses tags (`slug`, `label`, `color`) et ceux qui sont actifs. Droits de lecture du bloc.
 
 ---
 

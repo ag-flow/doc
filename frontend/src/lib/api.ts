@@ -687,6 +687,28 @@ export interface ListViewItem {
 
 export type ListViewSortDir = 'asc' | 'desc'
 
+/** Un tag de filtre : une valeur autorisée de la propriété, pour le type visé. */
+export interface ListViewFilterValue {
+  slug: string
+  label: string
+  color: string | null
+}
+
+/** Filtre déclaré par la vue (T3) : n'agit que sur les objets de `type_slug`. */
+export interface ListViewFilter {
+  /** Rang du filtre dans la vue : c'est lui qui désigne ses tags actifs. */
+  index: number
+  type_slug: string
+  type_label: string
+  property: string
+  label: string
+  values: ListViewFilterValue[]
+  active: string[]
+}
+
+/** Tags actifs par rang de filtre ; un filtre absent ou vide ne réduit rien. */
+export type ListViewActiveTags = Record<number, string[]>
+
 /** Une page d'une vue : niveau 1 paginé, niveaux suivants complets. */
 export interface ListViewRows {
   view_id: string
@@ -700,6 +722,7 @@ export interface ListViewRows {
   total: number
   has_next: boolean
   items: ListViewItem[]
+  filters: ListViewFilter[]
 }
 
 export const listViewsApi = {
@@ -714,7 +737,13 @@ export const listViewsApi = {
     ws: string,
     block: string,
     viewId: string,
-    q: { page: number; pageSize: number; sort: string; dir: ListViewSortDir },
+    q: {
+      page: number
+      pageSize: number
+      sort: string
+      dir: ListViewSortDir
+      tags?: ListViewActiveTags
+    },
   ) => {
     const params = new URLSearchParams({
       page: String(q.page),
@@ -722,6 +751,10 @@ export const listViewsApi = {
       sort: q.sort,
       dir: q.dir,
     })
+    // Tags actifs : `f=<rang>:<valeur>,<valeur>`, un paramètre par filtre actif.
+    for (const [index, values] of Object.entries(q.tags ?? {})) {
+      if (values.length > 0) params.append('f', `${index}:${values.join(',')}`)
+    }
     return api.get<ListViewRows>(
       `/workspaces/${ws}/blocks/${block}/list-views/${encodeURIComponent(viewId)}/rows?${params}`,
     )

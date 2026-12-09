@@ -192,7 +192,14 @@ def test_rendre_une_vue_droits_et_parametres(
         assert client.get(url, cookies=user).status_code == 404  # non membre
         # Vue d'un autre bloc : introuvable dans celui-ci.
         assert client.get(f"{_base(_BLK2)}/{vid}/rows", cookies=admin).status_code == 404
-        for bad in ({"page_size": 101}, {"page": 0}, {"dir": "up"}, {"sort": "inconnu"}):
+        bad_params: tuple[dict[str, object], ...] = (
+            {"page_size": 101},
+            {"page": 0},
+            {"dir": "up"},
+            {"sort": "inconnu"},
+            {"f": "0:x"},  # la vue ne déclare aucun filtre
+        )
+        for bad in bad_params:
             assert client.get(url, params=bad, cookies=admin).status_code == 422, bad
 
 

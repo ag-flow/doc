@@ -168,6 +168,8 @@ Dans une vue :
 - une valeur se modifie en cliquant dessus, comme dans la table par défaut ;
 - **Charger plus** affiche la suite.
 
+Si la vue déclare des filtres, une rangée de tags s'affiche au-dessus de la grille pour chacun, par exemple « Feature · Statut » suivi de chaque statut possible. Cliquer un tag ne garde, pour ce type d'objet, que ceux qui ont cette valeur ; cliquer un deuxième tag du même filtre ajoute ses objets ; recliquer un tag le désactive. Les autres types d'objets ne sont pas touchés, et un parent dont tous les enfants sont masqués reste affiché. À l'ouverture d'une vue, aucun tag n'est actif.
+
 L'adresse de la page contient la vue choisie : vous pouvez la partager. Si une vue cite un type ou une propriété qui n'existe plus, elle ne s'affiche pas : un message dit quoi corriger, avec deux boutons, **Revenir à la vue par défaut** et **Modifier la vue**.
 
 ---

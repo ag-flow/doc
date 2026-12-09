@@ -8,7 +8,9 @@ message qui dit quoi corriger (422), sans rien casser d'autre — puis calcule :
   colonnes de même SLUG n'en faisant qu'une (décision de Gael) ;
 - le niveau 1, trié et paginé par le serveur ;
 - les niveaux suivants, complets pour chaque objet de la page, triés à
-  l'intérieur de chaque parent : un tri ne sort jamais un enfant de son parent.
+  l'intérieur de chaque parent : un tri ne sort jamais un enfant de son parent ;
+- les filtres de la vue et leurs tags (T3) : un tag actif ne garde, pour le type
+  que vise son filtre, que les objets qui ont l'une des valeurs actives.
 
 Aucun type ni propriété n'est connu du code : tout vient de la vue.
 """
@@ -25,7 +27,8 @@ from docflow.codecs.list_view import ListViewCodec
 from docflow.db.helpers import require_workspace
 from docflow.documents.block_query import _load_values, _resolve_block
 from docflow.documents.list_view_validation import ensure_list_view_valid
-from docflow.list_views import render_sql
+from docflow.list_views import render_filters, render_sql
+from docflow.list_views.render_filters import ActiveFilter
 from docflow.list_views.render_schemas import (
     TITLE_SORT,
     ListViewColumn,
@@ -98,6 +101,7 @@ async def _fetch_levels(
     conn: asyncpg.Connection,
     block_id: uuid.UUID,
     levels: list[dict[str, Any]],
+    filters: list[ActiveFilter],
     sort: Sort,
     page: int,
     page_size: int,
@@ -105,16 +109,18 @@ async def _fetch_levels(
     """(nombre d'objets du niveau 1, lignes de chaque niveau affiché)."""
     first_in = levels[0].get("in")
     roots_only = first_in is None and len(levels) > 1
-    sql, args = render_sql.first_level_count(block_id, first_in, roots_only)
+    sql, args = render_sql.first_level_count(block_id, first_in, roots_only, filters)
     total: int = await conn.fetchval(sql, *args)
-    sql, args = render_sql.first_level_page(block_id, first_in, roots_only, sort, page, page_size)
+    sql, args = render_sql.first_level_page(
+        block_id, first_in, roots_only, filters, sort, page, page_size
+    )
     rows = await conn.fetch(sql, *args)
     by_level = [list(rows)]
     for level in levels[1:]:
         parents = [r["id"] for r in by_level[-1]]
         if not parents:
             break
-        sql, args = render_sql.next_level(block_id, parents, level.get("in"), sort)
+        sql, args = render_sql.next_level(block_id, parents, level.get("in"), filters, sort)
         by_level.append(list(await conn.fetch(sql, *args)))
     return total, by_level
 
@@ -155,9 +161,11 @@ async def render_view(
     page_size: int,
     sort: str,
     direction: SortDir,
+    active_filters: list[str] | None = None,
 ) -> ListViewRows:
     """Une page de la vue `view_id` du bloc. 404 si la vue n'est pas de ce bloc,
-    422 si elle ne correspond plus au workspace ou si le tri n'est pas une colonne."""
+    422 si elle ne correspond plus au workspace, si le tri n'est pas une colonne
+    ou si un tag actif n'existe pas (`active_filters` : `<rang>:<valeur>,…`)."""
     # Un seul instantané : le total et la page doivent décrire le même état.
     async with pool.acquire() as conn, conn.transaction(isolation="repeatable_read", readonly=True):
         wk = await require_workspace(conn, ws_slug)
@@ -169,8 +177,16 @@ async def render_view(
         }
         columns = view_columns(view, labels)
         _check_sort(sort, columns)
+        active = render_filters.parse_active(active_filters or [], view)
+        shown, applied = await render_filters.load_filters(conn, wk, view, active)
         total, by_level = await _fetch_levels(
-            conn, block_id, view["levels"], Sort(sort, direction == "desc"), page, page_size
+            conn,
+            block_id,
+            view["levels"],
+            applied,
+            Sort(sort, direction == "desc"),
+            page,
+            page_size,
         )
         ids = [r["id"] for rows in by_level for r in rows]
         projection = [c.slug for c in columns]
@@ -186,4 +202,5 @@ async def render_view(
         total=total,
         has_next=page * page_size < total,
         items=_assemble(by_level, values),
+        filters=shown,
     )

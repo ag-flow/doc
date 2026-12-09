@@ -6,7 +6,7 @@
  * jamais réordonner — un tri fait sur la seule page chargée serait faux.
  */
 
-import type { ListViewItem, ListViewSortDir, PropertyValueBrief } from './api'
+import type { ListViewActiveTags, ListViewItem, ListViewSortDir, PropertyValueBrief } from './api'
 
 /** Clé de tri du titre ; toute autre clé est le slug d'une colonne de la vue. */
 export const TITLE_SORT = 'title'
@@ -53,4 +53,20 @@ export function visibleListViewLines(
 /** Valeur de la colonne `slug` pour cet objet ; absente si son type ne la porte pas. */
 export function listViewCell(item: ListViewItem, slug: string): PropertyValueBrief | undefined {
   return item.properties.find((p) => p.prop_slug === slug)
+}
+
+/** Tags actifs après un clic sur le tag `slug` du filtre `index` : il s'active,
+ *  ou se désactive s'il l'était. Plusieurs tags d'un même filtre peuvent être
+ *  actifs (OU). Un filtre sans tag actif disparaît de l'objet. */
+export function toggleListViewTag(
+  active: ListViewActiveTags,
+  index: number,
+  slug: string,
+): ListViewActiveTags {
+  const current = active[index] ?? []
+  const next = current.includes(slug) ? current.filter((v) => v !== slug) : [...current, slug]
+  const out: ListViewActiveTags = { ...active }
+  if (next.length > 0) out[index] = next
+  else delete out[index]
+  return out
 }
