@@ -11,6 +11,10 @@
  * d'une vue, et les tags actifs ne sont pas mémorisés : rien n'est masqué sans
  * un geste de l'utilisateur.
  *
+ * Action en masse (T4) : chaque ligne a sa case ; bouton enfoncé, un clic sur un
+ * tag applique sa valeur aux objets cochés de son type, en une opération serveur
+ * (`useListViewBulk`). Sans filtre, pas de tag : ni bouton ni cases.
+ *
  * Une vue devenue invalide (type ou propriété supprimé depuis) n'affiche pas
  * une grille vide : elle dit quoi corriger et propose de revenir à la vue par
  * défaut, ou d'ouvrir la vue pour la corriger.
@@ -37,8 +41,10 @@ import {
   visibleListViewLines,
   type ListViewSort,
 } from '../../lib/listViewRows'
+import { useListViewBulk } from '../../hooks/useListViewBulk'
 import { Button } from '../ui/button'
 import { EmptyState, TableSkeleton } from '../ui/states'
+import { ListViewBulkBar } from './ListViewBulkBar'
 import { ListViewFilterBar } from './ListViewFilterBar'
 import { ListViewRow, type ListViewTypeIndex } from './ListViewRow'
 
@@ -93,6 +99,7 @@ export function ListViewTable({ ws, block, viewId, types, onReset }: Props) {
   const first = pages[0]
   const items = useMemo(() => pages.flatMap((p) => p.items), [pages])
   const lines = useMemo(() => visibleListViewLines(items, collapsed), [items, collapsed])
+  const bulk = useListViewBulk(ws, block, viewId, items, tags, onSaved)
 
   function openDoc(id: string) {
     void navigate(`/ws/${ws}/blocs/${block}/documents/${id}`)
@@ -108,7 +115,8 @@ export function ListViewTable({ ws, block, viewId, types, onReset }: Props) {
   }
 
   function onSaved() {
-    // Une valeur modifiée peut déplacer la ligne : le serveur retrie. La table
+    // Une valeur modifiée (une ou en masse) peut déplacer la ligne : le serveur
+    // retrie, et la vue montre la nouvelle valeur sans rechargement. La table
     // par défaut du bloc montre la même valeur : son cache est périmé aussi.
     void queryClient.invalidateQueries({ queryKey: ['list-view-rows', ws, block] })
     void queryClient.invalidateQueries({ queryKey: ['block-tree', ws, block] })
@@ -139,6 +147,15 @@ export function ListViewTable({ ws, block, viewId, types, onReset }: Props) {
 
   if (!first) return <TableSkeleton rows={8} columns={4} />
 
+  // Les cases ne servent qu'à l'action en masse, qui passe par les tags.
+  const selectable = first.filters.length > 0
+
+  function onTag(index: number, slug: string) {
+    const filter = first?.filters.find((f) => f.index === index)
+    if (bulk.pressed && filter) bulk.applyTag(filter, slug)
+    else setTags((prev) => toggleListViewTag(prev, index, slug))
+  }
+
   const header = (key: string, label: string) => {
     const active = sort.key === key ? sort.dir : null
     return (
@@ -163,11 +180,25 @@ export function ListViewTable({ ws, block, viewId, types, onReset }: Props) {
 
   return (
     <div data-testid="list-view-table">
+      {selectable && (
+        <ListViewBulkBar
+          pressed={bulk.pressed}
+          pending={bulk.pending}
+          checkedCount={bulk.checkedCount}
+          notice={bulk.notice}
+          onPress={bulk.press}
+          onUncheckAll={bulk.uncheckAll}
+        />
+      )}
       {/* Au-dessus de l'état vide aussi : c'est là qu'on relâche un filtre. */}
       <ListViewFilterBar
         filters={first.filters}
         active={tags}
-        onTag={(index, slug) => setTags((prev) => toggleListViewTag(prev, index, slug))}
+        applying={bulk.pressed}
+        // Pendant la relecture qui suit un filtre, les lignes montrées sont les
+        // anciennes : on n'applique rien sur une vue périmée.
+        disabled={bulk.pending || (bulk.pressed && rows.isPlaceholderData)}
+        onTag={onTag}
       />
       <div className="mb-4 text-[13px] text-ink/[0.55]" data-testid="list-view-count">
         {t('listViews.count', { count: first.total })}
@@ -189,6 +220,7 @@ export function ListViewTable({ ws, block, viewId, types, onReset }: Props) {
           <table className="table">
             <thead>
               <tr>
+                {selectable && <th className="w-8" aria-label={t('listViews.bulk.checkColumn')} />}
                 {header(TITLE_SORT, t('listViews.titleColumn'))}
                 <th>{t('listViews.typeColumn')}</th>
                 {first.columns.map((c) => header(c.slug, c.label))}
@@ -205,6 +237,9 @@ export function ListViewTable({ ws, block, viewId, types, onReset }: Props) {
                   columns={first.columns}
                   typeIndex={typeIndex}
                   isCollapsed={collapsed.has(line.item.id)}
+                  selectable={selectable}
+                  isChecked={bulk.checked.has(line.item.id)}
+                  onCheck={bulk.toggle}
                   onToggle={toggle}
                   onOpen={openDoc}
                   onSaved={onSaved}

@@ -6,6 +6,11 @@
  * CE TYPE, telles que le serveur les rend. Ce composant n'affiche que des tags et
  * remonte les clics : c'est l'appelant qui décide de leur effet (filtrer, ou
  * appliquer une valeur en masse) — le filtrage lui-même est fait par le serveur.
+ *
+ * En mode « appliquer » (bouton de l'action en masse enfoncé, T4), un tag n'est
+ * plus un interrupteur de filtre mais une action : il le dit à l'œil (bordure
+ * pointillée) et aux lecteurs d'écran (libellé d'action, pas d'état enfoncé).
+ * Les tags actifs restent marqués : ils filtrent toujours.
  */
 
 import { useTranslation } from 'react-i18next'
@@ -15,9 +20,12 @@ interface Props {
   filters: ListViewFilter[]
   active: ListViewActiveTags
   onTag: (index: number, slug: string) => void
+  /** Bouton de l'action en masse enfoncé : un clic applique la valeur du tag. */
+  applying?: boolean
+  disabled?: boolean
 }
 
-export function ListViewFilterBar({ filters, active, onTag }: Props) {
+export function ListViewFilterBar({ filters, active, onTag, applying = false, disabled = false }: Props) {
   const { t } = useTranslation()
   if (filters.length === 0) return null
   return (
@@ -42,8 +50,15 @@ export function ListViewFilterBar({ filters, active, onTag }: Props) {
                   key={v.slug}
                   type="button"
                   onClick={() => onTag(f.index, v.slug)}
-                  className={`tag cursor-pointer gap-1.5 ${pressed ? 'tag-accent' : 'tag-outline'}`}
-                  aria-pressed={pressed}
+                  disabled={disabled}
+                  className={`tag cursor-pointer gap-1.5 ${pressed ? 'tag-accent' : 'tag-outline'} ${
+                    applying ? 'border-dashed' : ''
+                  }`}
+                  aria-pressed={applying ? undefined : pressed}
+                  aria-label={
+                    applying ? t('listViews.bulk.applyTag', { value: v.label, type: f.type_label }) : undefined
+                  }
+                  title={applying ? t('listViews.bulk.applyTag', { value: v.label, type: f.type_label }) : undefined}
                   data-testid={`lv-tag-${f.index}-${v.slug}`}
                 >
                   {v.color && (

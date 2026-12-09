@@ -86,7 +86,7 @@ def _check_sort(sort: str, columns: list[ListViewColumn]) -> None:
         )
 
 
-async def _load_view(
+async def load_view(
     conn: asyncpg.Connection, ws_slug: str, block_id: uuid.UUID, view_id: uuid.UUID
 ) -> dict[str, Any]:
     row = await conn.fetchrow(_SELECT_VIEW, view_id, block_id)
@@ -170,7 +170,7 @@ async def render_view(
     async with pool.acquire() as conn, conn.transaction(isolation="repeatable_read", readonly=True):
         wk = await require_workspace(conn, ws_slug)
         block_id = await _resolve_block(conn, wk, block_slug)
-        view = await _load_view(conn, ws_slug, block_id, view_id)
+        view = await load_view(conn, ws_slug, block_id, view_id)
         labels = {
             (r["type_slug"], r["prop_slug"]): r["label"]
             for r in await conn.fetch(_SELECT_LABELS, wk)

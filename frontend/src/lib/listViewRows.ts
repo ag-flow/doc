@@ -4,6 +4,10 @@
  * Le serveur trie et imbrique : ici on ne fait que décider du tri demandé au
  * prochain clic d'en-tête et aplatir l'arbre reçu en lignes affichables, sans
  * jamais réordonner — un tri fait sur la seule page chargée serait faux.
+ *
+ * Les cases à cocher de l'action en masse (T4) ne portent que sur ce que la vue
+ * a rendu : un objet masqué par un filtre n'est pas dans l'arbre reçu, il ne se
+ * coche donc jamais par son parent.
  */
 
 import type { ListViewActiveTags, ListViewItem, ListViewSortDir, PropertyValueBrief } from './api'
@@ -69,4 +73,31 @@ export function toggleListViewTag(
   if (next.length > 0) out[index] = next
   else delete out[index]
   return out
+}
+
+/** Ids de tous les objets rendus par la vue, à toute profondeur — un objet
+ *  replié reste rendu : il est sous son parent, hors de l'écran par choix. */
+export function listViewIds(items: ListViewItem[]): Set<string> {
+  const ids = new Set<string>()
+  const walk = (list: ListViewItem[]) => {
+    for (const item of list) {
+      ids.add(item.id)
+      walk(item.children)
+    }
+  }
+  walk(items)
+  return ids
+}
+
+/** Cases cochées après un clic sur celle de `item` : elle se coche avec tous ses
+ *  descendants rendus, ou se décoche avec eux. Cocher les enfants un à un ne
+ *  coche jamais le parent. */
+export function toggleListViewCheck(checked: ReadonlySet<string>, item: ListViewItem): Set<string> {
+  const next = new Set(checked)
+  const on = !checked.has(item.id)
+  for (const id of listViewIds([item])) {
+    if (on) next.add(id)
+    else next.delete(id)
+  }
+  return next
 }

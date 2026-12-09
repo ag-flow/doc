@@ -4,6 +4,7 @@ import datetime
 import re
 import urllib.parse
 import uuid
+from dataclasses import dataclass
 
 import asyncpg
 import structlog
@@ -1334,214 +1335,252 @@ async def list_property_values(
     return result
 
 
+@dataclass(frozen=True)
+class PropertyWrite:
+    """Ce qu'une écriture de valeur a produit (pour composer la réponse)."""
+
+    version: int
+    allowed_value_ref: uuid.UUID | None
+    prop_label: str
+    prop_type: str
+    required: bool
+
+
+async def write_property_value(
+    conn: asyncpg.Connection,
+    ws_slug: str,
+    doc_id: uuid.UUID,
+    prop_slug: str,
+    data: PropertyValueSet,
+    *,
+    force: bool = False,
+) -> PropertyWrite:
+    """Écrit une valeur de propriété DANS la transaction de l'appelant.
+
+    Seul chemin d'écriture d'une valeur : mêmes contrôles (comportement auto,
+    type, valeurs autorisées du type du document, contraintes) et mêmes traces
+    (journal, `auto_now`, event `propertyChanged`) pour l'écriture unitaire et
+    l'écriture en masse d'une vue de liste (T4), qui en enchaîne plusieurs dans
+    une seule transaction : une erreur annule tout.
+
+    `force` : ignore `expected_version` — l'écriture en masse remplace
+    délibérément la valeur courante, lue sous verrou (`FOR UPDATE`).
+    """
+    wk = await require_workspace(conn, ws_slug, allow_archived=False)
+    type_id = await _get_doc_type_id(conn, wk, doc_id)
+    prop_id, prop_type, required, prop_label, behavior = await _resolve_prop(
+        conn, type_id, prop_slug
+    )
+    if behavior is not None:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"propriété '{prop_slug}' gérée automatiquement ({behavior}) : "
+                "écriture manuelle refusée"
+            ),
+        )
+    _validate_value_for_type(prop_type, data, prop_slug)
+
+    allowed_value_ref: uuid.UUID | None = None
+    if prop_type == "int" and data.value is not None:
+        await _validate_int(data.value, prop_slug)
+    if prop_type == "date" and data.value is not None:
+        # Normalise (un timestamp ISO est ramené à sa date) → stocké tel quel.
+        data.value = _validate_date(data.value, prop_slug)
+    if prop_type == "bool" and data.value is not None:
+        _validate_bool(data.value, prop_slug)
+    if prop_type == "url" and data.value is not None:
+        _validate_url(data.value, prop_slug)
+    if prop_type == "float" and data.value is not None:
+        _validate_float(data.value, prop_slug)
+    if prop_type == "restricted_list" and data.allowed_value_slug is not None:
+        allowed_value_ref = await conn.fetchval(
+            "SELECT id FROM properties_allowed_values WHERE property_def_ref = $1 AND slug = $2",
+            prop_id,
+            data.allowed_value_slug,
+        )
+        if allowed_value_ref is None:
+            # Erreur auto-corrective : lister les slugs valides de la définition
+            # pour qu'un agent puisse rejouer sans deviner.
+            valid = await conn.fetch(
+                "SELECT slug FROM properties_allowed_values "
+                "WHERE property_def_ref = $1 ORDER BY position, created_at",
+                prop_id,
+            )
+            slugs = [v["slug"] for v in valid]
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"valeur autorisée '{data.allowed_value_slug}' introuvable "
+                    f"ou n'appartient pas à cette définition (I-5) ; "
+                    f"valeurs autorisées : {', '.join(slugs) or '(aucune)'}"
+                ),
+            )
+    if prop_type == "reference" and data.value is not None:
+        ref_doc_id = uuid.UUID(data.value)
+        # Vérifier que le doc cible existe dans ce workspace
+        exists = await conn.fetchval(
+            "SELECT 1 FROM document WHERE doc_technical_key = $1 AND workspace_technical_key = $2",
+            ref_doc_id,
+            wk,
+        )
+        if not exists:
+            raise HTTPException(
+                status_code=422,
+                detail=f"document cible '{data.value}' introuvable dans ce workspace",
+            )
+        # Vérifier le type cible (target_functional_type_ref) si défini
+        target_ft_id = await conn.fetchval(
+            "SELECT target_functional_type_ref FROM properties_defs WHERE id = $1",
+            prop_id,
+        )
+        if target_ft_id is not None:
+            doc_ft_id = await conn.fetchval(
+                "SELECT functional_type_ref FROM document WHERE doc_technical_key = $1",
+                ref_doc_id,
+            )
+            if doc_ft_id != target_ft_id:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        "le document cible n'est pas du type fonctionnel attendu "
+                        "(contrainte target_functional_type_ref)"
+                    ),
+                )
+    if data.value is not None:
+        await _apply_constraints(conn, prop_id, prop_type, data.value)
+
+    # ── Verrou optimiste ──
+    pv_row = await conn.fetchrow(
+        "SELECT id, version FROM properties_values "
+        "WHERE document_ref = $1 AND property_def_ref = $2 FOR UPDATE",
+        doc_id,
+        prop_id,
+    )
+
+    if pv_row is None:
+        if data.expected_version != 0 and not force:
+            raise HTTPException(
+                status_code=409,
+                detail={"version": 0, "value": None, "allowed_value_slug": None},
+            )
+        try:
+            pv_id: uuid.UUID = await conn.fetchval(
+                "INSERT INTO properties_values "
+                "(document_ref, property_def_ref, version, workspace_technical_key) "
+                "VALUES ($1, $2, 1, $3) RETURNING id",
+                doc_id,
+                prop_id,
+                wk,
+            )
+        except asyncpg.UniqueViolationError as exc:
+            raise HTTPException(
+                status_code=409,
+                detail={"version": 0, "value": None, "allowed_value_slug": None},
+            ) from exc
+        target_doc_ref: uuid.UUID | None = (
+            uuid.UUID(data.value) if prop_type == "reference" and data.value else None
+        )
+        await conn.execute(
+            "INSERT INTO properties_value_version "
+            "(property_value_ref, version_number, "
+            "value, allowed_value_ref, target_document_ref) "
+            "VALUES ($1, 1, $2, $3, $4)",
+            pv_id,
+            data.value,
+            allowed_value_ref,
+            target_doc_ref,
+        )
+        return_version = 1
+    else:
+        current_v: int = pv_row["version"]
+        if current_v != data.expected_version and not force:
+            cur = await conn.fetchrow(
+                "SELECT pvv.value, pav.slug AS allowed_value_slug "
+                "FROM properties_value_version pvv "
+                "LEFT JOIN properties_allowed_values pav ON pav.id = pvv.allowed_value_ref "
+                "WHERE pvv.property_value_ref = $1 AND pvv.version_number = $2",
+                pv_row["id"],
+                current_v,
+            )
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "version": current_v,
+                    "value": cur["value"] if cur else None,
+                    "allowed_value_slug": cur["allowed_value_slug"] if cur else None,
+                },
+            )
+        new_v = current_v + 1
+        target_doc_ref = uuid.UUID(data.value) if prop_type == "reference" and data.value else None
+        await conn.execute(
+            "INSERT INTO properties_value_version "
+            "(property_value_ref, version_number, "
+            "value, allowed_value_ref, target_document_ref) "
+            "VALUES ($1, $2, $3, $4, $5)",
+            pv_row["id"],
+            new_v,
+            data.value,
+            allowed_value_ref,
+            target_doc_ref,
+        )
+        await conn.execute(
+            "UPDATE properties_values SET version = $1 WHERE id = $2",
+            new_v,
+            pv_row["id"],
+        )
+        return_version = new_v
+    await log_change(conn, wk, doc_id, "P")
+    # Tout enregistrement vaut révision : reposer les auto_now du type.
+    await prop_writes.apply_behaviors(conn, wk, doc_id, type_id)
+    # Un changement de propriété (dont statut = restricted_list) est un
+    # event métier de premier ordre pour le pilotage workflow.
+    await outbox.enqueue(
+        conn,
+        event_code="docflow.document.propertyChanged.v1",
+        workspace_wk=wk,
+        business={
+            "documentId": str(doc_id),
+            "workspaceSlug": ws_slug,
+            "propSlug": prop_slug,
+            "propType": prop_type,
+            "value": data.value,
+            "allowedValueSlug": data.allowed_value_slug,
+        },
+        dedup_key=f"{doc_id}:{prop_slug}:{return_version}",
+    )
+    return PropertyWrite(
+        version=return_version,
+        allowed_value_ref=allowed_value_ref,
+        prop_label=prop_label,
+        prop_type=prop_type,
+        required=required,
+    )
+
+
 async def set_property_value(
     pool: asyncpg.Pool, ws_slug: str, doc_id: uuid.UUID, prop_slug: str, data: PropertyValueSet
 ) -> PropertyValueOut:
     async with pool.acquire() as conn:
         async with conn.transaction():
-            wk = await require_workspace(conn, ws_slug, allow_archived=False)
-            type_id = await _get_doc_type_id(conn, wk, doc_id)
-            prop_id, prop_type, required, prop_label, behavior = await _resolve_prop(
-                conn, type_id, prop_slug
-            )
-            if behavior is not None:
-                raise HTTPException(
-                    status_code=422,
-                    detail=(
-                        f"propriété '{prop_slug}' gérée automatiquement ({behavior}) : "
-                        "écriture manuelle refusée"
-                    ),
-                )
-            _validate_value_for_type(prop_type, data, prop_slug)
-
-            allowed_value_ref: uuid.UUID | None = None
-            if prop_type == "int" and data.value is not None:
-                await _validate_int(data.value, prop_slug)
-            if prop_type == "date" and data.value is not None:
-                # Normalise (un timestamp ISO est ramené à sa date) → stocké tel quel.
-                data.value = _validate_date(data.value, prop_slug)
-            if prop_type == "bool" and data.value is not None:
-                _validate_bool(data.value, prop_slug)
-            if prop_type == "url" and data.value is not None:
-                _validate_url(data.value, prop_slug)
-            if prop_type == "float" and data.value is not None:
-                _validate_float(data.value, prop_slug)
-            if prop_type == "restricted_list" and data.allowed_value_slug is not None:
-                allowed_value_ref = await conn.fetchval(
-                    "SELECT id FROM properties_allowed_values "
-                    "WHERE property_def_ref = $1 AND slug = $2",
-                    prop_id,
-                    data.allowed_value_slug,
-                )
-                if allowed_value_ref is None:
-                    # Erreur auto-corrective : lister les slugs valides de la définition
-                    # pour qu'un agent puisse rejouer sans deviner.
-                    valid = await conn.fetch(
-                        "SELECT slug FROM properties_allowed_values "
-                        "WHERE property_def_ref = $1 ORDER BY position, created_at",
-                        prop_id,
-                    )
-                    slugs = [v["slug"] for v in valid]
-                    raise HTTPException(
-                        status_code=422,
-                        detail=(
-                            f"valeur autorisée '{data.allowed_value_slug}' introuvable "
-                            f"ou n'appartient pas à cette définition (I-5) ; "
-                            f"valeurs autorisées : {', '.join(slugs) or '(aucune)'}"
-                        ),
-                    )
-            if prop_type == "reference" and data.value is not None:
-                ref_doc_id = uuid.UUID(data.value)
-                # Vérifier que le doc cible existe dans ce workspace
-                exists = await conn.fetchval(
-                    "SELECT 1 FROM document "
-                    "WHERE doc_technical_key = $1 AND workspace_technical_key = $2",
-                    ref_doc_id,
-                    wk,
-                )
-                if not exists:
-                    raise HTTPException(
-                        status_code=422,
-                        detail=f"document cible '{data.value}' introuvable dans ce workspace",
-                    )
-                # Vérifier le type cible (target_functional_type_ref) si défini
-                target_ft_id = await conn.fetchval(
-                    "SELECT target_functional_type_ref FROM properties_defs WHERE id = $1",
-                    prop_id,
-                )
-                if target_ft_id is not None:
-                    doc_ft_id = await conn.fetchval(
-                        "SELECT functional_type_ref FROM document WHERE doc_technical_key = $1",
-                        ref_doc_id,
-                    )
-                    if doc_ft_id != target_ft_id:
-                        raise HTTPException(
-                            status_code=422,
-                            detail=(
-                                "le document cible n'est pas du type fonctionnel attendu "
-                                "(contrainte target_functional_type_ref)"
-                            ),
-                        )
-            if data.value is not None:
-                await _apply_constraints(conn, prop_id, prop_type, data.value)
-
-            # ── Verrou optimiste ──
-            pv_row = await conn.fetchrow(
-                "SELECT id, version FROM properties_values "
-                "WHERE document_ref = $1 AND property_def_ref = $2 FOR UPDATE",
-                doc_id,
-                prop_id,
-            )
-
-            if pv_row is None:
-                if data.expected_version != 0:
-                    raise HTTPException(
-                        status_code=409,
-                        detail={"version": 0, "value": None, "allowed_value_slug": None},
-                    )
-                try:
-                    pv_id: uuid.UUID = await conn.fetchval(
-                        "INSERT INTO properties_values "
-                        "(document_ref, property_def_ref, version, workspace_technical_key) "
-                        "VALUES ($1, $2, 1, $3) RETURNING id",
-                        doc_id,
-                        prop_id,
-                        wk,
-                    )
-                except asyncpg.UniqueViolationError as exc:
-                    raise HTTPException(
-                        status_code=409,
-                        detail={"version": 0, "value": None, "allowed_value_slug": None},
-                    ) from exc
-                target_doc_ref: uuid.UUID | None = (
-                    uuid.UUID(data.value) if prop_type == "reference" and data.value else None
-                )
-                await conn.execute(
-                    "INSERT INTO properties_value_version "
-                    "(property_value_ref, version_number, "
-                    "value, allowed_value_ref, target_document_ref) "
-                    "VALUES ($1, 1, $2, $3, $4)",
-                    pv_id,
-                    data.value,
-                    allowed_value_ref,
-                    target_doc_ref,
-                )
-                return_version = 1
-            else:
-                current_v: int = pv_row["version"]
-                if current_v != data.expected_version:
-                    cur = await conn.fetchrow(
-                        "SELECT pvv.value, pav.slug AS allowed_value_slug "
-                        "FROM properties_value_version pvv "
-                        "LEFT JOIN properties_allowed_values pav ON pav.id = pvv.allowed_value_ref "
-                        "WHERE pvv.property_value_ref = $1 AND pvv.version_number = $2",
-                        pv_row["id"],
-                        current_v,
-                    )
-                    raise HTTPException(
-                        status_code=409,
-                        detail={
-                            "version": current_v,
-                            "value": cur["value"] if cur else None,
-                            "allowed_value_slug": cur["allowed_value_slug"] if cur else None,
-                        },
-                    )
-                new_v = current_v + 1
-                target_doc_ref = (
-                    uuid.UUID(data.value) if prop_type == "reference" and data.value else None
-                )
-                await conn.execute(
-                    "INSERT INTO properties_value_version "
-                    "(property_value_ref, version_number, "
-                    "value, allowed_value_ref, target_document_ref) "
-                    "VALUES ($1, $2, $3, $4, $5)",
-                    pv_row["id"],
-                    new_v,
-                    data.value,
-                    allowed_value_ref,
-                    target_doc_ref,
-                )
-                await conn.execute(
-                    "UPDATE properties_values SET version = $1 WHERE id = $2",
-                    new_v,
-                    pv_row["id"],
-                )
-                return_version = new_v
-            await log_change(conn, wk, doc_id, "P")
-            # Tout enregistrement vaut révision : reposer les auto_now du type.
-            await prop_writes.apply_behaviors(conn, wk, doc_id, type_id)
-            # Un changement de propriété (dont statut = restricted_list) est un
-            # event métier de premier ordre pour le pilotage workflow.
-            await outbox.enqueue(
-                conn,
-                event_code="docflow.document.propertyChanged.v1",
-                workspace_wk=wk,
-                business={
-                    "documentId": str(doc_id),
-                    "workspaceSlug": ws_slug,
-                    "propSlug": prop_slug,
-                    "propType": prop_type,
-                    "value": data.value,
-                    "allowedValueSlug": data.allowed_value_slug,
-                },
-                dedup_key=f"{doc_id}:{prop_slug}:{return_version}",
-            )
+            written = await write_property_value(conn, ws_slug, doc_id, prop_slug, data)
 
     allowed_label: str | None = None
-    if allowed_value_ref is not None:
+    if written.allowed_value_ref is not None:
         async with pool.acquire() as conn:
             allowed_label = await conn.fetchval(
-                "SELECT label FROM properties_allowed_values WHERE id = $1", allowed_value_ref
+                "SELECT label FROM properties_allowed_values WHERE id = $1",
+                written.allowed_value_ref,
             )
     return PropertyValueOut(
         prop_slug=prop_slug,
-        prop_label=prop_label,
-        type=prop_type,
-        version=return_version,
+        prop_label=written.prop_label,
+        type=written.prop_type,
+        version=written.version,
         value=data.value,
         allowed_value_slug=data.allowed_value_slug,
         allowed_value_label=allowed_label,
-        required=required,
+        required=written.required,
     )
 
 

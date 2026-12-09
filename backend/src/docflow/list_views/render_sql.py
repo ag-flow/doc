@@ -97,6 +97,24 @@ def first_level_count(
     return sql, p.values
 
 
+def first_level_ids(
+    block_id: uuid.UUID,
+    types_in: list[str] | None,
+    roots_only: bool,
+    filters: list[ActiveFilter],
+) -> tuple[str, list[object]]:
+    """Tout le niveau 1, sans page ni tri : ce que la vue affiche, pour l'action
+    en masse (T4), qui ne modifie que des objets affichés."""
+    p = _Params()
+    where = _first_level_where(p, block_id, types_in, roots_only, filters)
+    sql = (
+        "SELECT d.doc_technical_key AS id FROM document d"
+        " LEFT JOIN functional_type ft ON ft.id = d.functional_type_ref"
+        f" WHERE {where}"
+    )
+    return sql, p.values
+
+
 def first_level_page(
     block_id: uuid.UUID,
     types_in: list[str] | None,

@@ -2,7 +2,8 @@
 
 Lecture pour tout membre du workspace, écriture pour qui a le droit d'écrire
 dans le bloc — les mêmes droits que les documents du bloc (c'en est un). Le rendu
-d'une vue (`…/rows`) se lit avec les droits de lecture du bloc.
+d'une vue (`…/rows`) se lit avec les droits de lecture du bloc ; son action en
+masse (`…/bulk-set`) s'exerce avec les droits d'écriture du bloc.
 """
 
 from __future__ import annotations
@@ -12,7 +13,8 @@ import uuid
 from fastapi import APIRouter, Depends, Query, Request
 
 from docflow.auth.deps import check_api_key_scope, require_authenticated
-from docflow.list_views import render, service
+from docflow.list_views import bulk, render, service
+from docflow.list_views.bulk import BulkSetIn, BulkSetOut
 from docflow.list_views.render_schemas import TITLE_SORT, ListViewRows, SortDir
 from docflow.list_views.service import ListViewCreate, ListViewOut
 from docflow.schemas.auth import AuthUser
@@ -84,3 +86,22 @@ async def view_rows(
         direction=direction,
         active_filters=f,
     )
+
+
+@router.post(
+    "/workspaces/{ws_slug}/blocks/{block_slug}/list-views/{view_id}/bulk-set",
+    response_model=BulkSetOut,
+)
+async def view_bulk_set(
+    ws_slug: str,
+    block_slug: str,
+    view_id: uuid.UUID,
+    body: BulkSetIn,
+    request: Request,
+    _: AuthUser = Depends(require_authenticated),
+) -> BulkSetOut:
+    """Applique un tag d'un filtre de la vue aux objets cochés, en une opération.
+
+    Seuls changent les objets affichés du type que vise le filtre ; tout ou rien."""
+    check_api_key_scope(request, ws_slug, block_slug, write=True)
+    return await bulk.bulk_set(request.app.state.pool, ws_slug, block_slug, view_id, body)

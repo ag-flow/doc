@@ -230,6 +230,7 @@ Ce que montre une vue :
 - **Tri** : par le serveur, jamais sur la seule page chargée. Par titre (défaut, croissant) ou par une colonne de la vue ; les valeurs autorisées dans leur ordre, les nombres et les dates comme tels ; sans valeur en dernier, dans les deux sens. Le tri s'applique à chaque niveau, à l'intérieur de chaque parent : un enfant ne sort jamais de son parent.
 - **Pagination** : le niveau 1 par pages (« Charger plus ») ; les niveaux suivants arrivent complets.
 - **Filtres en tête** (`filters:` de la vue, affichage `tags`) : une rangée de tags par filtre, un tag par valeur de la propriété **pour le type visé**, relue à chaque affichage (une valeur ajoutée depuis apparaît). Un filtre n'agit que sur les objets de son type, à n'importe quel niveau : plusieurs tags actifs d'un filtre = l'une des valeurs ; deux filtres sur un même type se cumulent ; un objet d'un autre type n'est jamais masqué. Un objet masqué l'est avec ce qui dépend de lui ; son parent reste affiché, même vide. Aucun tag n'est actif à l'ouverture, et les tags actifs ne sont pas mémorisés. Filtrage par le serveur, donc juste au-delà d'une page, tri conservé.
+- **Action en masse** (vue qui déclare des filtres) : une case par ligne et un bouton **Appliquer un tag** à deux états. Cocher un parent coche ses descendants affichés (un objet masqué par un filtre n'est pas reçu, donc pas coché ; un objet seulement replié l'est) ; cocher tous les enfants ne coche pas le parent. Bouton relâché, les tags filtrent ; enfoncé, cliquer un tag applique sa valeur **en une opération serveur** aux objets cochés **du type visé par son filtre**, et à eux seuls. Le bouton se relâche à la fin, réussite ou échec ; un message donne le nombre d'objets modifiés et de cochés laissés tels quels. Les cases restent cochées (**Tout décocher** les vide). Tout ou rien : un objet qui ne peut pas être écrit annule l'opération, le message le nomme. Chaque objet modifié passe par l'écriture unitaire d'une propriété : mêmes contrôles (valeurs autorisées du type, droits) et mêmes traces (journal, `auto_now`, event `propertyChanged`). Un objet déjà à la valeur n'est pas réécrit : rejouer l'action ne crée ni erreur ni doublon d'event.
 
 La vue est revalidée à chaque affichage. Si un type ou une propriété cité a été supprimé depuis, elle répond 422 `{code: list_view_invalid, message, issues}` ; l'écran dit quoi corriger et propose de revenir à la vue par défaut.
 
@@ -239,9 +240,14 @@ POST /api/workspaces/{ws}/blocks/{bloc}/list-views             ← créer une vu
 GET  /api/workspaces/{ws}/blocks/{bloc}/list-views/{id}/rows   ← une page de la vue
        ?page=1&page_size=50 (≤ 100)&sort=title|<colonne>&dir=asc|desc
        &f=<rang du filtre>:<valeur>,<valeur>   (répétable : un par filtre actif)
+POST /api/workspaces/{ws}/blocks/{bloc}/list-views/{id}/bulk-set   ← action en masse
+       {"filter_index": 1, "value": "fait", "document_ids": [...], "filters": ["0:a_faire"]}
+       → {"changed": 2, "unchanged": 1, "skipped": 1, "hidden": 0}
 ```
 
 `/rows` : 404 si la vue n'est pas une vue de ce bloc, 422 si le tri n'est ni `title` ni une colonne de la vue, ou si un `f` est illisible, vise un rang que la vue ne déclare pas ou une valeur absente des tags du filtre. La réponse porte `filters` : pour chaque filtre, son type, sa propriété, ses tags (`slug`, `label`, `color`) et ceux qui sont actifs. Droits de lecture du bloc.
+
+`/bulk-set` : applique le tag `value` du filtre de rang `filter_index` aux `document_ids` (2000 au plus), en une transaction. `filters` porte les tags actifs au moment du clic, sous la forme de `f` : le serveur recalcule ce que la vue affiche avec eux, toutes pages confondues, et ne modifie que ces objets. Bilan : `changed` (écrits), `unchanged` (déjà à la valeur), `skipped` (d'un autre type que le filtre), `hidden` (plus affichés par la vue). 404 si la vue n'est pas de ce bloc ; 422 — et rien n'est modifié — si le rang ou la valeur n'est pas un tag de la vue, si un `filters` est illisible, si un id n'est pas un objet du bloc, ou si une écriture est refusée (le message nomme l'objet). Droits d'écriture du bloc (clé API en écriture). Non exposé en MCP.
 
 ---
 

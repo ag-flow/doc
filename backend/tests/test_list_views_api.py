@@ -238,3 +238,111 @@ def test_rendre_une_vue_par_cle_api(
         ).json()["key"]
         key = {"Authorization": f"Bearer {raw}"}
         assert client.get(f"{_base()}/{vid}/rows", headers=key).status_code == 200
+
+
+_WITH_TAGS = (
+    "name: V\nlevels:\n  - in: [ty]\nfilters:\n  - {property: etat, type: ty, display: tags}\n"
+)
+
+
+def _seed_tags(test_schema_url: str) -> None:
+    """Propriété `etat` (ok / ko) sur le type `ty` : un filtre à tags possible."""
+
+    async def _run() -> None:
+        conn = await asyncpg.connect(test_schema_url)
+        try:
+            pd = await conn.fetchval(
+                "INSERT INTO properties_defs (slug, label, functional_type_ref, type)"
+                " SELECT 'etat', 'État', ft.id, 'restricted_list' FROM functional_type ft"
+                " JOIN workspace w ON w.workspace_technical_key = ft.workspace_technical_key"
+                " WHERE w.slug = $1 AND ft.slug = 'ty' RETURNING id",
+                _WS,
+            )
+            for pos, slug in enumerate(("ok", "ko")):
+                await conn.execute(
+                    "INSERT INTO properties_allowed_values"
+                    " (property_def_ref, slug, label, position) VALUES ($1, $2, $2, $3)",
+                    pd,
+                    slug,
+                    pos,
+                )
+        finally:
+            await conn.close()
+
+    asyncio.run(_run())
+
+
+def test_action_en_masse_droits_et_corps(
+    monkeypatch: pytest.MonkeyPatch, test_schema_url: str, clean_admin_users: None
+) -> None:
+    """`…/bulk-set` : authentification, appartenance, corps strict ; une écriture."""
+    with _client(monkeypatch, test_schema_url) as client:
+        admin, user = _setup(client, test_schema_url)
+        _seed_tags(test_schema_url)
+        vid = client.post(
+            _base(), json={"title": "V", "content": _WITH_TAGS}, cookies=admin
+        ).json()["id"]
+        doc = client.post(
+            f"/api/workspaces/{_WS}/blocks/{_BLK}/documents",
+            json={"title": "D", "slug": "doc-d", "functional_type_slug": "ty"},
+            cookies=admin,
+        )
+        assert doc.status_code == 201, doc.text
+        did = doc.json()["doc_technical_key"]
+        url = f"{_base()}/{vid}/bulk-set"
+        body = {"filter_index": 0, "value": "ok", "document_ids": [did]}
+        assert client.post(url, json=body).status_code == 401
+        assert client.post(url, json=body, cookies=user).status_code == 404  # non membre
+        for bad in (
+            {**body, "inconnu": 1},  # clé inconnue refusée, jamais ignorée
+            {**body, "value": "Pas Un Slug"},
+            {**body, "filter_index": -1},
+            {**body, "document_ids": ["pas-un-uuid"]},
+        ):
+            assert client.post(url, json=bad, cookies=admin).status_code == 422, bad
+        r = client.post(url, json=body, cookies=admin)
+        assert r.status_code == 200, r.text
+        assert r.json() == {"changed": 1, "unchanged": 0, "skipped": 0, "hidden": 0}
+
+
+def test_action_en_masse_par_cle_api(
+    monkeypatch: pytest.MonkeyPatch, test_schema_url: str, clean_admin_users: None
+) -> None:
+    """Une clé en lecture seule ne peut pas lancer l'action ; une clé en écriture le peut."""
+    with _client(monkeypatch, test_schema_url) as client:
+        admin, user = _setup(client, test_schema_url)
+        _seed_tags(test_schema_url)
+
+        async def _member() -> None:
+            conn = await asyncpg.connect(test_schema_url)
+            try:
+                await conn.execute(
+                    "INSERT INTO workspace_member (workspace_technical_key, user_id)"
+                    " SELECT w.workspace_technical_key, u.id FROM workspace w, app_user u"
+                    " WHERE w.slug = $1 AND u.email = $2",
+                    _WS,
+                    _USER,
+                )
+            finally:
+                await conn.close()
+
+        asyncio.run(_member())
+        vid = client.post(
+            _base(), json={"title": "V", "content": _WITH_TAGS}, cookies=admin
+        ).json()["id"]
+        url = f"{_base()}/{vid}/bulk-set"
+        body = {"filter_index": 0, "value": "ok", "document_ids": []}
+        for read_only, expected in ((True, 403), (False, 200)):
+            pid = client.post(
+                "/api/user/api-profiles", json={"name": f"lv-{read_only}"}, cookies=user
+            ).json()["id"]
+            scope = {"workspace_slug": _WS, "block_slug": None, "read_only": read_only}
+            r = client.put(
+                f"/api/user/api-profiles/{pid}/scopes", json={"scopes": [scope]}, cookies=user
+            )
+            assert r.status_code == 200, r.text
+            raw = client.post(
+                "/api/user/api-keys", json={"profile_id": pid, "label": "lv"}, cookies=user
+            ).json()["key"]
+            r = client.post(url, json=body, headers={"Authorization": f"Bearer {raw}"})
+            assert r.status_code == expected, (read_only, r.text)

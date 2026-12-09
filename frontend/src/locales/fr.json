@@ -776,7 +776,24 @@
     "filterOf": "Filtre {{type}} · {{property}}",
     "loadMore": "Charger plus",
     "expand": "Déplier",
-    "collapse": "Replier"
+    "collapse": "Replier",
+    "bulk": {
+      "button": "Appliquer un tag",
+      "pending": "Application…",
+      "hint": "Cliquez un tag : sa valeur s'applique aux objets cochés de son type.",
+      "checked_one": "{{count}} coché",
+      "checked_other": "{{count}} cochés",
+      "uncheckAll": "Tout décocher",
+      "check": "Cocher « {{title}} »",
+      "checkColumn": "Sélection",
+      "applyTag": "Appliquer « {{value}} » aux objets cochés de type {{type}}",
+      "noneChecked": "Aucun objet coché : rien n'est modifié.",
+      "noneOfType": "Aucun objet coché de type {{type}} : rien n'est modifié.",
+      "done_one": "{{count}} objet modifié",
+      "done_other": "{{count}} objets modifiés",
+      "left_one": "{{count}} coché laissé tel quel",
+      "left_other": "{{count}} cochés laissés tels quels"
+    }
   },
   "views": {
     "saveAs": "Enregistrer comme vue",

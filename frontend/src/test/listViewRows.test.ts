@@ -3,7 +3,9 @@ import type { ListViewItem } from '../lib/api'
 import {
   DEFAULT_LIST_VIEW_SORT,
   listViewCell,
+  listViewIds,
   nextListViewSort,
+  toggleListViewCheck,
   visibleListViewLines,
 } from '../lib/listViewRows'
 
@@ -62,5 +64,25 @@ describe('listViewCell', () => {
     ]
     expect(listViewCell(it1, 'statut')?.allowed_value_slug).toBe('fait')
     expect(listViewCell(it1, 'echeance')).toBeUndefined()
+  })
+})
+
+describe('cases de l’action en masse', () => {
+  const tree = [item('L1', [item('T1', [item('S1')]), item('T2')]), item('L2')]
+
+  it('listViewIds rend tous les objets reçus, à toute profondeur', () => {
+    expect([...listViewIds(tree)].sort()).toEqual(['L1', 'L2', 'S1', 'T1', 'T2'])
+  })
+
+  it('cocher un parent coche ses descendants ; le décocher les décoche', () => {
+    const on = toggleListViewCheck(new Set(['L2']), tree[0])
+    expect([...on].sort()).toEqual(['L1', 'L2', 'S1', 'T1', 'T2'])
+    expect([...toggleListViewCheck(on, tree[0])]).toEqual(['L2'])
+  })
+
+  it('cocher tous les enfants un à un ne coche pas le parent', () => {
+    const [t1, t2] = tree[0].children
+    const both = toggleListViewCheck(toggleListViewCheck(new Set(), t1), t2)
+    expect(both.has('L1')).toBe(false)
   })
 })

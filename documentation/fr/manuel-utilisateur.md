@@ -170,6 +170,14 @@ Dans une vue :
 
 Si la vue déclare des filtres, une rangée de tags s'affiche au-dessus de la grille pour chacun, par exemple « Feature · Statut » suivi de chaque statut possible. Cliquer un tag ne garde, pour ce type d'objet, que ceux qui ont cette valeur ; cliquer un deuxième tag du même filtre ajoute ses objets ; recliquer un tag le désactive. Les autres types d'objets ne sont pas touchés, et un parent dont tous les enfants sont masqués reste affiché. À l'ouverture d'une vue, aucun tag n'est actif.
 
+**Changer une valeur sur plusieurs objets d'un coup.** Dans une vue qui a des filtres, chaque ligne a une case à cocher, et un bouton **Appliquer un tag** s'affiche au-dessus des tags.
+
+1. Cochez les objets à modifier. Cocher un parent coche aussi ses enfants affichés (pas ceux masqués par un tag actif) ; le décocher les décoche. Cocher tous les enfants ne coche pas le parent.
+2. Enfoncez **Appliquer un tag**. Les tags changent de rôle : ils ne filtrent plus, ils appliquent leur valeur (bordure pointillée).
+3. Cliquez le tag voulu, par exemple « Tâche · Statut → Fait ». La valeur est appliquée à tous les objets cochés **de ce type**, en une seule opération ; les objets cochés d'un autre type ne changent pas.
+
+À la fin, le bouton se relâche tout seul, pour qu'un clic suivant redevienne un filtre, et un message dit combien d'objets ont été modifiés et combien de cochés ont été laissés tels quels (déjà à la bonne valeur, ou d'un autre type). La vue affiche aussitôt les nouvelles valeurs. Si un objet ne peut pas être modifié, aucun ne l'est et le message dit lequel et pourquoi. Les cases restent cochées pour enchaîner une autre valeur ; **Tout décocher** les vide. Un objet coché puis masqué par un tag n'est jamais modifié.
+
 L'adresse de la page contient la vue choisie : vous pouvez la partager. Si une vue cite un type ou une propriété qui n'existe plus, elle ne s'affiche pas : un message dit quoi corriger, avec deux boutons, **Revenir à la vue par défaut** et **Modifier la vue**.
 
 ---

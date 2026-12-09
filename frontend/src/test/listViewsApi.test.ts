@@ -19,3 +19,21 @@ describe('listViewsApi.rows', () => {
     expect(url.searchParams.getAll('f')).toEqual(['0:a_faire,fait', '2:bloque'])
   })
 })
+
+describe('listViewsApi.bulkSet', () => {
+  it('poste le tag cliqué, les objets cochés et les tags actifs au format du rendu', async () => {
+    const post = vi.spyOn(api, 'post').mockResolvedValue({})
+    await listViewsApi.bulkSet('ws', 'blk', 'v1', {
+      filterIndex: 1,
+      value: 'fait',
+      documentIds: ['a', 'b'],
+      tags: { 0: ['a_faire'], 1: [] },
+    })
+    expect(post).toHaveBeenCalledWith('/workspaces/ws/blocks/blk/list-views/v1/bulk-set', {
+      filter_index: 1,
+      value: 'fait',
+      document_ids: ['a', 'b'],
+      filters: ['0:a_faire'],
+    })
+  })
+})

@@ -725,6 +725,22 @@ export interface ListViewRows {
   filters: ListViewFilter[]
 }
 
+/** Bilan d'une action en masse (T4) : modifiés, et cochés laissés tels quels
+ *  — déjà à la valeur, d'un autre type que le filtre, ou plus affichés. */
+export interface ListViewBulkSetResult {
+  changed: number
+  unchanged: number
+  skipped: number
+  hidden: number
+}
+
+/** Tags actifs au format du serveur : `<rang>:<valeur>,<valeur>`, un par filtre actif. */
+function listViewFilterParams(tags: ListViewActiveTags | undefined): string[] {
+  return Object.entries(tags ?? {})
+    .filter(([, values]) => values.length > 0)
+    .map(([index, values]) => `${index}:${values.join(',')}`)
+}
+
 export const listViewsApi = {
   /** Vues de liste d'un bloc (jamais ses objets). */
   list: (ws: string, block: string) =>
@@ -751,14 +767,29 @@ export const listViewsApi = {
       sort: q.sort,
       dir: q.dir,
     })
-    // Tags actifs : `f=<rang>:<valeur>,<valeur>`, un paramètre par filtre actif.
-    for (const [index, values] of Object.entries(q.tags ?? {})) {
-      if (values.length > 0) params.append('f', `${index}:${values.join(',')}`)
-    }
+    for (const f of listViewFilterParams(q.tags)) params.append('f', f)
     return api.get<ListViewRows>(
       `/workspaces/${ws}/blocks/${block}/list-views/${encodeURIComponent(viewId)}/rows?${params}`,
     )
   },
+  /** Applique le tag `value` du filtre `filterIndex` aux objets cochés, en une
+   *  opération serveur (tout ou rien). `tags` : les tags actifs au moment du clic,
+   *  pour que le serveur ne modifie que ce que la vue affiche. */
+  bulkSet: (
+    ws: string,
+    block: string,
+    viewId: string,
+    q: { filterIndex: number; value: string; documentIds: string[]; tags: ListViewActiveTags },
+  ) =>
+    api.post<ListViewBulkSetResult>(
+      `/workspaces/${ws}/blocks/${block}/list-views/${encodeURIComponent(viewId)}/bulk-set`,
+      {
+        filter_index: q.filterIndex,
+        value: q.value,
+        document_ids: q.documentIds,
+        filters: listViewFilterParams(q.tags),
+      },
+    ),
 }
 
 // ── Artefacts (images des documents) ────────────────────────────────────────
