@@ -454,19 +454,160 @@ POST /api/auth/oidc/callback ← callback OAuth2
 
 ## 15. Templates de structure
 
-Un template de structure définit un ensemble de types fonctionnels, de propriétés et de blocs qui peuvent être importés dans un workspace en une seule opération. C'est l'équivalent d'un « starter kit » de workspace.
+Un template de structure définit un ensemble de types fonctionnels (propriétés, valeurs autorisées, hiérarchie, héritage) et, en option, des **vues de liste** à déposer dans les blocs de ces types. Il s'importe dans un workspace en une seule opération : c'est l'équivalent d'un « starter kit » de workspace. Un template ne crée pas de bloc.
 
-Les templates sont des fichiers YAML stockés dans l'application. L'import est **idempotent** : relancer un import sur un workspace déjà initialisé ne crée pas de doublons.
+Les templates vivent dans la **bibliothèque du serveur** (`/app/templates`, volume persistant de la stack). On les y installe depuis la galerie en ligne, par envoi de fichier ou par l'API. L'import est **additif et idempotent** : le rejouer ne crée aucun doublon et ne supprime jamais rien, ni type ni vue.
+
+### Déclarer des vues de liste
+
+Un template cite ses vues par la clé racine optionnelle `list_views` : une liste de slugs, sans doublon. Clé absente ou vide : aucune vue, le template s'importe comme avant.
+
+```yaml
+version: 2
+template: mon-template
+label: Mon template
+list_views: [backlog, documentation]
+functional_types:
+  - slug: epic
+    # …
+```
+
+Un slug de vue suit la règle des slugs de documents, raccourcie pour laisser la place à un suffixe : 2 à 76 caractères, minuscules, chiffres et tirets, alphanumérique aux deux bouts (pas de `_`). Il est validé avant tout usage comme nom de fichier ou dans une URL.
+
+Le contenu de chaque vue vit dans un dossier frère `<template>.views/`, un fichier `<vue>.yaml` par slug cité :
+
+```
+mon-template.yaml
+mon-template.views/
+├── backlog.yaml
+└── documentation.yaml
+```
+
+Un fichier de vue suit telle quelle la grammaire des vues de liste (codec `list-view`) :
+
+```yaml
+name: Backlog              # obligatoire : titre de la vue déposée
+levels:                    # obligatoire, au moins un niveau
+  - in: [epic]             # types du niveau ; omis = tout
+  - in: [feature, bug]
+columns:                   # propriétés affichées, par type
+  epic: [statut]
+  bug: [statut, severite]
+filters:                   # optionnel
+  - property: statut
+    type: epic
+    display: tags          # seule valeur admise
+```
+
+Deux niveaux de validation :
+
+- **Forme**, sans workspace : à l'entrée dans la bibliothèque (galerie, envoi, `POST`/`PUT`), au téléchargement, à l'export et à l'import. Une vue citée dont le fichier manque, ou dont le YAML est illisible ou mal formé, fait refuser le template entier : 422 `{message, file, issues}`, `file` = `<template>.views/<vue>.yaml`.
+- **Renvois**, à l'import : chaque type et propriété cités doivent exister dans le workspace ou être apportés par le template ; un filtre `tags` exige une propriété `restricted_list` à valeurs. Sinon l'import entier est refusé, types compris.
+
+Un fichier de `<template>.views/` que `list_views` ne cite pas est ignoré, avec un avertissement. Les vues n'entrent pas dans le diff des types : en ajouter ou en changer ne crée jamais de conflit d'import.
+
+### Formes de circulation
+
+| Où | Forme |
+|---|---|
+| Au repos (bibliothèque serveur, galerie) | Dossier : `<template>.yaml` + `<template>.views/<vue>.yaml` |
+| Fichiers (envoi, téléchargement) | `.zip` reprenant cette disposition ; template sans vue : `.yaml` seul |
+| JSON (REST) et MCP | Enveloppe `views: {<vue>: <yaml>}` à côté de `yaml_content` |
+
+**Archive `.zip`** : exactement un `<template>.yaml` à la racine (son nom est le slug du template) et, à plat, les `<template>.views/<vue>.yaml`. Tout écart est refusé en 422 `{message, entry}` qui nomme l'entrée : chemin hors disposition, `..`, chemin absolu ou séparateur `\`, lien symbolique, entrée chiffrée, doublon, dossier imbriqué, nom de vue invalide, archive corrompue. Bornes : 4 Mio reçus, 256 entrées, 1 Mio par fichier et 8 Mio au total une fois décompressée (413 au-delà). Un fichier `.views/` non cité est ignoré et signalé dans `warnings`. Un `.yaml` seul ne peut pas citer de vue : un template qui en cite s'envoie en `.zip`.
+
+**Enveloppe JSON** : `POST /api/templates` et `PUT /api/templates/{slug}/yaml` acceptent `{yaml_content, views?}`. Sur `PUT`, `views` absent garde les fichiers de vues tels quels (ils doivent porter les vues que le nouveau YAML cite) ; `views` présent remplace exactement le dossier (`{}` le retire). Une vue fournie mais non citée est refusée (422). En lecture, `GET /api/templates/{slug}/source` et l'outil MCP `get_template_yaml` rendent `{template, yaml_content, views}` (une vue manquante n'empêche pas la lecture) ; `GET /api/templates/{slug}/yaml` reste le texte brut du YAML. L'export JSON aplati (`/export`, outil MCP `export_template`) embarque `requires`, `list_views` et `views`.
+
+Dans tous les cas, tout est validé avant la première écriture : un refus laisse la bibliothèque intacte.
+
+### Import dans un workspace
+
+L'import résout l'héritage, calcule le diff avec le workspace et n'applique que des **ajouts** (types, propriétés) et des **mises à jour douces** (libellés). Une version inférieure à celle déjà importée est refusée (409) ; un conflit bloquant rend 422 avec la liste des conflits. Les vues de liste sont traitées ensuite, **dans la même transaction**, y compris quand les types sont déjà à jour (`no_op`) : réappliquer un template à la même version réconcilie ses vues.
+
+**Blocs cibles.** Les vues vont dans les blocs du workspace dont le type vient du template. Un bloc reçoit une vue si l'arborescence de son type (le type et ses descendants) contient **tous** les types que la vue cite (`levels[].in`, clés de `columns`, `filters[].type`). Une vue qui ne cite aucun type va dans tous les blocs du template. Ainsi, une vue qui cite `epic` et `feature` va dans les blocs `epic`, pas dans les blocs `section`.
+
+**Plan vue par vue.** Pour chaque bloc × vue, l'import classe la situation d'après la trace de ce que le template a déjà déposé dans ce bloc :
+
+| Situation dans le bloc | `plan` | Sans réponse (API, MCP) |
+|---|---|---|
+| Jamais déposée, aucune vue de ce slug | `deposit` | déposée |
+| Jamais déposée, une vue faite main porte ce slug | `skipped_manual` | intouchée |
+| Déposée, identique au template | `unchanged` | rien |
+| Déposée, différente du template (modifiée dans le bloc ou changée dans le template) | `ask_overwrite` | `keep` : gardée |
+| Déposée puis supprimée, slug libre dans le bloc | `ask_restore` | `restore` : remise |
+| Déposée puis supprimée, slug repris par une vue faite main | `skipped_manual` | intouchée |
+
+- « Différente » veut dire modifiée dans le bloc **ou** changée dans le template depuis le dépôt : dans les deux cas, la vue n'est jamais écrasée sans réponse explicite `overwrite`. `ask_overwrite` dit d'où vient l'écart : `locally_modified` (modifiée dans le bloc), `template_changed` (changée dans le template). La comparaison porte sur le contenu lu, pas sur sa mise en forme : indentation, commentaires et ordre des clés ne comptent pas (l'ordre d'une liste compte).
+- Réponses admises : `overwrite` ou `keep` pour `ask_overwrite`, `restore` ou `skip` pour `ask_restore`. Après `keep` ou `skip`, la question revient à chaque import tant que la situation dure.
+- Dépôt et remise : la vue devient un document de vue du bloc, de titre son `name` et de slug celui de la vue, suffixé (`backlog-2`…) s'il est déjà pris ailleurs dans le workspace (le slug d'un document racine est unique par workspace). La remise re-vérifie le slug dans le bloc juste avant d'écrire.
+- La trace suit le document par son identifiant : renommer une vue déposée ne la détache pas du template.
+
+**Requête.** `POST /api/workspaces/{ws}/templates/import`, ou l'outil MCP `import_template` (mêmes champs) :
+
+```json
+{
+  "template": "mon-template",
+  "dry_run": false,
+  "list_view_decisions": { "backlog-equipe": { "backlog": "overwrite" } },
+  "require_list_view_decisions": false
+}
+```
+
+- `list_view_decisions` (défaut `{}`) : réponses `{bloc: {vue: décision}}`, vue par vue. Une réponse absente vaut le défaut (`keep`, `restore`). Une réponse qui vise un bloc ou une vue inconnus, une vue sans question, ou qui ne s'applique pas à la question posée est refusée : 422 `{"message": "décisions de vues refusées", "issues": […]}`, toutes les erreurs d'un coup, rien d'écrit.
+- `require_list_view_decisions` (défaut `false`) : aucun défaut ne répond. Une question sans réponse, ou une réponse qui ne s'applique plus parce que la situation a changé depuis le `dry_run`, refuse l'import réel en 422 sans rien écrire, types compris. Le refus porte `message`, `issues`, `unanswered` (`[{block, view, plan}]`) et `list_view_plan` (le plan courant, pour reposer les questions). Sans effet en `dry_run`. L'interface l'envoie toujours.
+- `dry_run` : même chemin, rien n'est écrit. Le plan annonce, vue par vue, l'action qui serait faite avec les réponses fournies et le slug qui serait posé.
+
+**Réponse.** `{applied, no_op, adds, soft_updates, list_view_plan}` (le MCP ajoute `dry_run`). Chaque ligne de `list_view_plan` porte `block`, `view`, `plan`, `action` (`deposited`, `overwritten`, `restored`, `kept`, `skipped`, `none`), `decision` (réponse retenue, donnée ou par défaut), `document_id`, `document_slug`, et `locally_modified` / `template_changed` pour `ask_overwrite`. Côté MCP, un refus est une erreur `invalid` dont `error_detail` porte les mêmes champs.
+
+La CLI `uv run python -m docflow.templates --workspace <ws> --file <chemin> [--dry-run]` lit le dossier `<slug>.views/` voisin et applique les défauts : elle ne pose aucune question.
+
+### Dépôt à la création d'un bloc
+
+Créer un bloc (interface, `POST /api/workspaces/{ws}/blocks`, outil MCP `create_block`, avec ou sans `template_slug`) dépose dans ce bloc les vues du template de son type qui le visent, dans la transaction de création. Ces vues sont lues dans la copie faite au workspace par le dernier import appliqué (`no_op` compris), jamais dans la bibliothèque, dont le contenu a pu changer depuis. Un workspace qui a importé le template avant qu'il ne cite des vues n'a pas encore de copie : réappliquer ou mettre à jour le template d'abord.
+
+Une vue devenue invalide pour le workspace n'est pas déposée (avertissement journalisé) et le bloc est créé ; le prochain import la refusera.
+
+Avec `template_slug`, la création s'assure d'abord que les types du template existent dans le workspace et, si une version est réellement importée, met à jour la copie des vues du workspace. Elle ne dépose des vues que dans le bloc créé : les autres blocs du template ne sont pas touchés, leurs questions attendent le prochain import.
+
+### Garanties
+
+- **Idempotence** : rejouer le même import ne crée aucune vue en double, n'en modifie aucune et ne pose aucune question.
+- **Vue faite main jamais touchée** : seule une vue déposée par le template peut être écrasée ou remise. Une vue créée à la main, même homonyme, reste intacte et est signalée (`skipped_manual`).
+- **Refus sans dépôt partiel** : une vue absente ou invalide, une réponse refusée ou une question sans la réponse exigée annulent tout l'import, types compris. Le message nomme le fichier ou la vue à corriger.
+- **Rien n'est supprimé** : une vue retirée de `list_views` dans une nouvelle version est ignorée. Elle reste dans les blocs où elle a été déposée, avec sa trace, et n'est plus déposée dans les nouveaux blocs. Une vue nouvelle est déposée à côté des vues existantes.
+- Supprimer un bloc emporte ses traces. Supprimer une vue déposée la marque « supprimée » : le prochain import pose la question `ask_restore`.
+
+### Interface
+
+- Écran **Types fonctionnels** du workspace : **Importer un template**, **Mettre à jour** (la bibliothèque a une version plus récente) et **Réappliquer** (même version) suivent le même parcours. Un `dry_run` d'abord ; si le plan pose des questions, un dialogue demande une réponse par bloc × vue, sans rien présélectionner, et l'import reste bloqué tant qu'une réponse manque. **Annuler** n'importe rien. Si la situation change pendant le dialogue au point de poser une question nouvelle ou de rendre une réponse caduque, l'import est refusé sans écriture, une nouvelle analyse rouvre le dialogue et seules les réponses aux mêmes questions (même bloc, même vue, même type de question) sont reprises.
+- Écran **Templates** : colonne **Vues de liste**, envoi `.yaml` / `.zip`, téléchargement du fichier source, export JSON aplati, édition du YAML (sans les vues : leurs fichiers sont gardés) et diff de galerie qui liste les vues ajoutées, modifiées et retirées.
 
 ### Opérations
 
 ```
-GET  /api/templates                 ← liste avec metadata
-GET  /api/templates/{slug}/yaml     ← contenu YAML
-PUT  /api/templates/{slug}/yaml     ← sauvegarde
-DELETE /api/templates/{slug}
-POST /api/templates                 ← import dans un workspace
+GET    /api/templates                         ← liste (slug, version, types, list_views, blocs)
+POST   /api/templates                         ← installe : {yaml_content, views?}
+POST   /api/templates/upload                  ← installe depuis un .yaml ou un .zip (multipart, champ file)
+GET    /api/templates/{slug}/yaml             ← YAML source, texte brut
+GET    /api/templates/{slug}/source           ← {template, yaml_content, views}
+PUT    /api/templates/{slug}/yaml             ← remplace : {yaml_content, views?}
+GET    /api/templates/{slug}/download         ← fichier source : .zip s'il cite des vues, sinon .yaml
+GET    /api/templates/{slug}/export           ← JSON aplati (héritage résolu, vues comprises)
+DELETE /api/templates/{slug}                  ← supprime le template et son dossier de vues (409 si des blocs l'utilisent)
+GET    /api/templates/gallery/config          ← URL de galerie par défaut (GALLERY_URL)
+GET    /api/templates/gallery/sources         ← sources de galerie enregistrées
+POST   /api/templates/gallery/sources
+DELETE /api/templates/gallery/sources/{id}
+GET    /api/templates/gallery?source_url=…    ← catalogue distant comparé à la bibliothèque
+POST   /api/templates/gallery/pull/diff       ← ce qu'une mise à jour changerait (types, propriétés, vues)
+POST   /api/templates/gallery/pull            ← installe ou met à jour depuis la galerie
+POST   /api/workspaces/{ws}/templates/import  ← import dans un workspace
+GET    /api/workspaces/{ws}/templates         ← templates importés dans le workspace, avec leur version
 ```
+
+Toutes ces routes exigent l'authentification. `POST /api/templates` et `/upload` ne font que créer : un slug déjà installé est refusé (409) ; on met à jour par `PUT` ou par la galerie. Le pull de galerie tire `<template>.yaml` puis chaque `<template>.views/<vue>.yaml` cité et valide tout avant d'écrire ; il ne touche à aucun workspace (les vues arrivent dans les blocs au prochain import). L'import est interdit aux clés API non-admin, comme `create_block` avec `template_slug`.
+
+Outils MCP : `list_templates` (avec `list_views`), `get_template_yaml`, `export_template`, `import_template` (`dry_run`, `list_view_decisions`, `require_list_view_decisions`), `create_block` (`template_slug`).
 
 ---
 

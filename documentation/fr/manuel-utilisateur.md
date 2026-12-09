@@ -145,9 +145,41 @@ Un bloc peut être exposé en lecture seule sans authentification. Activer **« 
 
 ## 6. Templates
 
-Accessible depuis **Templates** dans la barre latérale.
+Accessible depuis **Templates** dans la barre latérale (super-administrateurs).
 
-Un template est un document modèle que l'on peut instancier pour pré-remplir le contenu d'un nouveau document. Créer un template comme un document normal, puis le marquer comme template.
+Un template de structure est un kit prêt à l'emploi : des types fonctionnels avec leurs propriétés et, en option, des **vues de liste** à déposer dans les blocs de ces types. Il s'importe dans un workspace en une fois. Le détail est dans le guide des fonctionnalités, § 15.
+
+La page a deux parties : **Installés** et **Galerie**.
+
+### Installés
+
+Liste des templates installés sur le serveur : version, types fournis, **vues de liste** citées, nombre de blocs qui les utilisent. Pour chaque template, des boutons-icônes (le nom s'affiche au survol) :
+
+- **Télécharger le fichier** : le fichier source, `.zip` s'il cite des vues (le template et son dossier `<template>.views/`), `.yaml` seul sinon.
+- **Exporter (JSON aplati)** : un instantané de la structure, héritage résolu, vues comprises. Ce fichier se lit, il ne se renvoie pas.
+- **Modifier** : le YAML du template. Les fichiers de vues ne sont pas modifiés.
+- **Supprimer** : refusé tant que des blocs utilisent ses types.
+
+**Importer un fichier (.yaml, .zip)…** installe un nouveau template. Un template qui cite des vues s'envoie en `.zip`. Un fichier de vue que le template ne cite pas est ignoré et signalé. Un template déjà installé sous le même slug est refusé.
+
+### Galerie
+
+Une galerie est une URL qui sert `toc.txt` et les fichiers des templates. **Installer** copie un template et ses vues dans la bibliothèque. **Mettre à jour** montre d'abord ce qui change : types et propriétés ajoutés, vues ajoutées, modifiées ou retirées. Une vue retirée du template reste dans les blocs où elle a été déposée. La galerie ne touche à aucun workspace.
+
+### Importer un template dans un workspace
+
+Depuis **Types fonctionnels**, bouton **Importer un template**, puis choisir le template (ses vues de liste sont affichées). L'import ajoute les types et propriétés manquants, sans rien supprimer, et dépose les vues du template dans les blocs de ses types. Une vue arrive dans l'espace **Vues de liste** du bloc, comme une vue créée à la main.
+
+Quand une vue déjà déposée a changé, l'import pose une question par bloc et par vue avant d'écrire :
+
+- vue différente (modifiée dans le bloc ou changée dans le template) : **Écraser par la version du template** ou **Garder la vue du bloc** ;
+- vue supprimée du bloc : **Remettre la vue** ou **Ne pas la remettre**.
+
+Rien n'est coché d'avance et **Importer avec ces réponses** reste grisé tant qu'une question n'a pas de réponse. **Annuler** n'importe rien. Si la situation change pendant que la fenêtre est ouverte (vue modifiée ou supprimée ailleurs, nouveau bloc) au point de poser une question nouvelle ou de rendre une réponse caduque, rien n'est importé : la fenêtre se rouvre avec les questions à jour, le message « La situation a changé depuis l'analyse », et garde les réponses aux questions qui se posent encore. Une vue créée à la main n'est jamais touchée.
+
+À côté de chaque groupe de types issus d'un template, **Mettre à jour** apparaît quand la bibliothèque a une version plus récente, et **Réappliquer** quand le workspace a déjà la même version : utile pour retrouver une vue modifiée ou supprimée. Les deux suivent le même parcours de questions.
+
+Un bloc créé ensuite reçoit les vues du template de son type qui le concernent.
 
 ---
 
