@@ -528,7 +528,7 @@ requires-dist = [
     { name = "cryptography", specifier = ">=42.0.0" },
     { name = "fastapi", specifier = ">=0.115.0" },
     { name = "gitpython", specifier = ">=3.1.50" },
-    { name = "harpocrate", specifier = ">=0.8.0" },
+    { name = "harpocrate", specifier = ">=0.8,<0.9" },
     { name = "httpx", specifier = ">=0.28.0" },
     { name = "joserfc", specifier = ">=1.7.1" },
     { name = "markdown", specifier = ">=3.10.2" },
