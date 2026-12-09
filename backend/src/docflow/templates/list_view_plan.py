@@ -1,0 +1,160 @@
+"""Plan de dépôt des vues d'un template : qui reçoit quoi, et quoi demander (T5).
+
+Partie PURE de la réconciliation — aucune connexion :
+- I1, bloc cible : un bloc reçoit une vue si l'arborescence de son type contient
+  tous les types que la vue cite ;
+- table de décision bloc × vue, à partir de la trace de dépôt ;
+- I5, décisions : défaut `keep` (vue différente) et `restore` (vue supprimée) ;
+  une réponse qui ne correspond à aucune question posée est refusée.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from docflow.codecs.table_schema import yaml_io
+from docflow.templates.bundle import TemplateView
+
+ListViewDecision = Literal["overwrite", "keep", "restore", "skip"]
+#: {slug de bloc: {slug de vue: décision}} — la réponse se donne vue par vue.
+ListViewDecisions = dict[str, dict[str, ListViewDecision]]
+
+PlanKind = Literal["deposit", "unchanged", "ask_overwrite", "ask_restore", "skipped_manual"]
+ActionKind = Literal["deposited", "overwritten", "restored", "kept", "skipped", "none"]
+
+#: Décisions admises par question ; la première est le défaut (API/MCP sans réponse).
+_ALLOWED: dict[str, tuple[ListViewDecision, ...]] = {
+    "ask_overwrite": ("keep", "overwrite"),
+    "ask_restore": ("restore", "skip"),
+}
+_ACTION_OF: dict[ListViewDecision, ActionKind] = {
+    "overwrite": "overwritten",
+    "keep": "kept",
+    "restore": "restored",
+    "skip": "skipped",
+}
+
+
+class ListViewDecisionError(ValueError):
+    """Réponse inadaptée à la situation d'une vue (422) : rien n'est écrit."""
+
+    def __init__(self, issues: list[str]) -> None:
+        super().__init__("décisions de vues refusées : " + " ; ".join(issues))
+        self.issues = issues
+
+
+@dataclass(frozen=True)
+class Trace:
+    """Trace de dépôt (I4) d'une vue du template dans un bloc."""
+
+    id: uuid.UUID
+    document_ref: uuid.UUID | None
+    deposited_hash: str
+
+
+@dataclass
+class PlanItem:
+    """Une ligne du plan : un bloc × une vue, et ce qui lui est (ou serait) fait."""
+
+    block: str
+    view: str
+    plan: PlanKind
+    action: ActionKind = "none"
+    decision: ListViewDecision | None = None
+    document_id: uuid.UUID | None = None
+    document_slug: str | None = None
+    # Renseignés pour `ask_overwrite` : de quel côté vient la différence.
+    locally_modified: bool | None = None
+    template_changed: bool | None = None
+
+
+def cited_types(view: TemplateView) -> set[str]:
+    """Types cités par la vue : `levels[].in`, clés de `columns`, `filters[].type`."""
+    body: Any = yaml_io.load(view.content) or {}
+    found: set[str] = set()
+    for level in body.get("levels") or []:
+        if isinstance(level, dict):
+            found.update(str(s) for s in level.get("in") or [])
+    found.update(str(s) for s in (body.get("columns") or {}))
+    for flt in body.get("filters") or []:
+        if isinstance(flt, dict) and flt.get("type") is not None:
+            found.add(str(flt["type"]))
+    return found
+
+
+def type_subtree(type_slug: str, parents: Mapping[str, str | None]) -> set[str]:
+    """Le type et tous ses descendants, d'après la relation parent du workspace."""
+    children: dict[str, list[str]] = {}
+    for child, parent in parents.items():
+        if parent is not None:
+            children.setdefault(parent, []).append(child)
+    seen = {type_slug}
+    stack = [type_slug]
+    while stack:
+        for child in children.get(stack.pop(), []):
+            if child not in seen:
+                seen.add(child)
+                stack.append(child)
+    return seen
+
+
+def targets(view_types: set[str], block_type: str, parents: Mapping[str, str | None]) -> bool:
+    """I1 : une vue sans type cité va dans tous les blocs du template."""
+    return view_types <= type_subtree(block_type, parents)
+
+
+def classify(
+    block: str,
+    view: TemplateView,
+    trace: Trace | None,
+    current_hash: str | None,
+    slug_taken: bool,
+) -> PlanItem:
+    """Table de décision du ticket. `slug_taken` : une AUTRE vue du bloc porte le slug."""
+    if trace is None:
+        kind: PlanKind = "skipped_manual" if slug_taken else "deposit"
+        return PlanItem(block=block, view=view.slug, plan=kind)
+    if trace.document_ref is None:
+        kind = "skipped_manual" if slug_taken else "ask_restore"
+        return PlanItem(block=block, view=view.slug, plan=kind)
+    item = PlanItem(block=block, view=view.slug, plan="unchanged", document_id=trace.document_ref)
+    if current_hash != view.fingerprint:
+        item.plan = "ask_overwrite"
+        item.locally_modified = current_hash != trace.deposited_hash
+        item.template_changed = view.fingerprint != trace.deposited_hash
+    return item
+
+
+def resolve_decisions(items: list[PlanItem], decisions: ListViewDecisions) -> None:
+    """Pose sur chaque question la décision donnée, ou le défaut ; et l'action qui suit.
+
+    Toutes les réponses inadaptées sont rapportées d'un coup (`ListViewDecisionError`),
+    avant toute écriture."""
+    by_key = {(i.block, i.view): i for i in items}
+    issues: list[str] = []
+    for block, answers in decisions.items():
+        for view, decision in answers.items():
+            item = by_key.get((block, view))
+            if item is None:
+                issues.append(f"bloc '{block}', vue '{view}' : aucune vue de ce template à décider")
+            elif item.plan not in _ALLOWED:
+                issues.append(
+                    f"bloc '{block}', vue '{view}' : {item.plan}, aucune réponse attendue"
+                )
+            elif decision not in _ALLOWED[item.plan]:
+                attendu = " ou ".join(_ALLOWED[item.plan])
+                issues.append(
+                    f"bloc '{block}', vue '{view}' : '{decision}' ne s'applique pas à"
+                    f" {item.plan} (attendu : {attendu})"
+                )
+    if issues:
+        raise ListViewDecisionError(issues)
+    for item in items:
+        if item.plan in _ALLOWED:
+            item.decision = decisions.get(item.block, {}).get(item.view, _ALLOWED[item.plan][0])
+            item.action = _ACTION_OF[item.decision]
+        elif item.plan == "deposit":
+            item.action = "deposited"

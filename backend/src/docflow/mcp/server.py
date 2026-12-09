@@ -1,10 +1,8 @@
 from __future__ import annotations
 
 import json
-import pathlib
 import uuid
 from collections.abc import Sequence
-from typing import cast
 
 import asyncpg
 import structlog
@@ -16,9 +14,11 @@ from docflow.config.settings import Settings
 from docflow.mcp import artifact_tools, calllog, dataset_tools, errors
 from docflow.mcp.coerce import as_bool
 from docflow.mcp.session import acting_identity, current_session, require_identity
+from docflow.templates.list_view_schemas import DECISIONS_JSON_SCHEMA
 from docflow.workspaces.access import accessible_workspace_slugs, user_can_access_workspace
 
-_TEMPLATES_DIR = pathlib.Path(__file__).parent.parent.parent.parent / "templates"
+# Les templates se lisent par `templates.catalog` (dossier, vues de liste) : aucune
+# constante de répertoire propre ici, pour que REST et MCP lisent la même chose.
 
 log = structlog.get_logger(__name__)
 
@@ -626,13 +626,25 @@ _TOOLS: list[Tool] = [
         name="import_template",
         description=(
             "Importe un modèle global (issu de list_templates) dans un workspace : "
-            "crée ou met à jour les types fonctionnels et leurs propriétés. "
+            "crée ou met à jour les types fonctionnels et leurs propriétés, et dépose "
+            "les vues de liste que le template déclare (list_views) dans les blocs de "
+            "ses types. "
             "ÉCRITURE : opération additive et idempotente — appeler plusieurs fois "
             "le même template sur le même workspace est sans danger. "
-            "Ne supprime jamais de types existants. "
-            "Retourne {applied, no_op, adds, soft_updates} : "
-            "no_op=true si le workspace avait déjà la version courante du template. "
-            "Erreur si workspace_slug ou template_slug est introuvable."
+            "Ne supprime jamais de types existants ni de vues. "
+            "Vues : une vue absente du bloc est déposée ; une vue identique au template "
+            "est laissée ; une vue modifiée dans le bloc n'est PAS écrasée sans réponse "
+            "'overwrite' ; une vue supprimée est remise sauf réponse 'skip' ; une vue "
+            "faite main n'est jamais touchée. dry_run=true annonce tout cela sans rien "
+            "écrire : l'appeler d'abord pour connaître les questions (plan ask_*). "
+            "Retourne {applied, no_op, dry_run, adds, soft_updates, list_view_plan} : "
+            "no_op=true si le workspace avait déjà la version courante du template ; "
+            "list_view_plan liste chaque bloc × vue avec plan (deposit, unchanged, "
+            "ask_overwrite, ask_restore, skipped_manual) et action (deposited, "
+            "overwritten, restored, kept, skipped, none). "
+            "Erreur si workspace_slug ou template_slug est introuvable, si une vue du "
+            "template est absente ou invalide (rien n'est importé), ou si une réponse "
+            "ne correspond à aucune question du plan."
         ),
         inputSchema={
             "type": "object",
@@ -645,6 +657,12 @@ _TOOLS: list[Tool] = [
                     "type": "string",
                     "description": "Slug du template à importer (issu de list_templates)",
                 },
+                "dry_run": {
+                    "type": "boolean",
+                    "description": "Analyse sans écriture : rend le plan qui serait appliqué",
+                    "default": False,
+                },
+                "list_view_decisions": DECISIONS_JSON_SCHEMA,
             },
             "required": ["workspace_slug", "template_slug"],
         },
@@ -657,6 +675,8 @@ _TOOLS: list[Tool] = [
             "functional_type_slug doit exister dans le workspace ; si template_slug "
             "est fourni, le template est importé automatiquement avant la création "
             "(idempotent — sans danger si déjà importé). "
+            "Les vues de liste du template du type (list_views) sont déposées dans le "
+            "nouveau bloc. "
             "slug doit être unique dans le workspace (minuscules, tirets). "
             "parent_slug est optionnel : si fourni, le bloc est enfant d'un autre bloc "
             "(contrainte miroir : le type du bloc doit être enfant du type du parent). "
@@ -2286,57 +2306,34 @@ async def _set_property_value(pool: asyncpg.Pool, args: dict[str, object]) -> li
 
 
 async def _list_templates() -> list[TextContent]:
-    import yaml
-
+    from docflow.templates import catalog
     from docflow.templates.inheritance import resolve
-    from docflow.templates.models import Template
 
     result = []
-    if _TEMPLATES_DIR.exists():
-        for yaml_file in sorted(_TEMPLATES_DIR.glob("*.yaml")):
-            try:
-                with yaml_file.open() as f:
-                    raw = yaml.safe_load(f)
-                tpl = Template.model_validate(raw)
-                resolved = resolve(tpl)
-                result.append(
-                    {
-                        "template": tpl.template,
-                        "label": tpl.label,
-                        "version": tpl.version,
-                        "type_slugs": [r.slug for r in resolved],
-                    }
-                )
-            except Exception:
-                log.warning("mcp_template_load_error", file=yaml_file.name, exc_info=True)
-    return _text(result)
-
-
-def _find_template(template_slug: str) -> object:
-    """Charge un Template depuis le répertoire global ; lève ValueError si introuvable."""
-    import yaml
-
-    from docflow.templates.models import Template
-
-    for yaml_file in _TEMPLATES_DIR.glob("*.yaml"):
+    for yaml_file, tpl in catalog.iter_templates():
         try:
-            with yaml_file.open() as f:
-                raw = yaml.safe_load(f)
-            tpl = Template.model_validate(raw)
-            if tpl.template == template_slug:
-                return tpl
+            resolved = resolve(tpl)
         except Exception:
+            log.warning("mcp_template_load_error", file=yaml_file.name, exc_info=True)
             continue
-    raise ValueError(f"template '{template_slug}' introuvable")
+        result.append(
+            {
+                "template": tpl.template,
+                "label": tpl.label,
+                "version": tpl.version,
+                "type_slugs": [r.slug for r in resolved],
+            }
+        )
+    return _text(result)
 
 
 async def _export_template(template_slug: str) -> list[TextContent]:
     """Export aplati (héritage résolu) d'un template global — miroir du REST."""
+    from docflow.templates import catalog
     from docflow.templates.inheritance import resolve
-    from docflow.templates.models import Template
 
     try:
-        tpl = cast(Template, _find_template(template_slug))
+        tpl = catalog.find_template(template_slug)
         resolved = resolve(tpl)
     except ValueError as e:
         return _text(errors.err(errors.NOT_FOUND, e))
@@ -2355,20 +2352,13 @@ async def _export_template(template_slug: str) -> list[TextContent]:
 
 async def _get_template_yaml(template_slug: str) -> list[TextContent]:
     """Définition YAML source (héritage non résolu) d'un template global."""
-    import yaml
+    from docflow.templates import catalog
 
-    from docflow.templates.models import Template
-
-    if _TEMPLATES_DIR.exists():
-        for yaml_file in sorted(_TEMPLATES_DIR.glob("*.yaml")):
-            try:
-                raw = yaml.safe_load(yaml_file.read_text())
-                tpl = Template.model_validate(raw)
-            except Exception:
-                continue
-            if tpl.template == template_slug:
-                return _text({"template": tpl.template, "yaml_content": yaml_file.read_text()})
-    return _text(errors.err(errors.NOT_FOUND, f"template '{template_slug}' introuvable"))
+    try:
+        yaml_file = catalog.find_template_file(template_slug)
+    except ValueError as e:
+        return _text(errors.err(errors.NOT_FOUND, e))
+    return _text({"template": template_slug, "yaml_content": yaml_file.read_text()})
 
 
 async def _create_workspace(pool: asyncpg.Pool, args: dict[str, object]) -> list[TextContent]:
@@ -2405,6 +2395,10 @@ async def _create_workspace(pool: asyncpg.Pool, args: dict[str, object]) -> list
 
 
 async def _import_template(pool: asyncpg.Pool, args: dict[str, object]) -> list[TextContent]:
+    from pydantic import ValidationError
+
+    from docflow.templates import catalog
+    from docflow.templates.bundle import TemplateViewError
     from docflow.templates.importer import (
         ConcurrentImportError,
         ImportConflictError,
@@ -2412,13 +2406,39 @@ async def _import_template(pool: asyncpg.Pool, args: dict[str, object]) -> list[
         VersionConflictError,
         run_import,
     )
+    from docflow.templates.list_view_plan import ListViewDecisionError
+    from docflow.templates.list_view_schemas import DECISIONS_ADAPTER, plan_json
 
     ws_slug = str(args.get("workspace_slug", ""))
     template_slug = str(args.get("template_slug", ""))
+    dry_run = as_bool(args.get("dry_run"), default=False)
+    try:
+        decisions = DECISIONS_ADAPTER.validate_python(args.get("list_view_decisions") or {})
+    except ValidationError as e:
+        return _text(
+            errors.err(
+                errors.INVALID,
+                "list_view_decisions invalide",
+                issues=e.errors(include_url=False),
+            )
+        )
 
     try:
-        tpl = _find_template(template_slug)
-        report = await run_import(pool, ws_slug, tpl)  # type: ignore[arg-type]
+        bundle = catalog.find_bundle(template_slug)  # le template et ses vues (T5)
+        report = await run_import(
+            pool,
+            ws_slug,
+            bundle.template,
+            dry_run=dry_run,
+            views=bundle.views,
+            list_view_decisions=decisions,
+        )
+    except TemplateViewError as e:
+        # AVANT `except ValueError` (dont elle hérite) : le template existe, c'est
+        # une de ses vues qu'il faut corriger — pas un « introuvable ».
+        return _text(errors.err(errors.INVALID, e, file=e.file, issues=e.issues))
+    except ListViewDecisionError as e:
+        return _text(errors.err(errors.INVALID, e, issues=e.issues))
     except (VersionConflictError, ConcurrentImportError) as e:
         return _text(errors.err(errors.CONFLICT, e))
     except ImportConflictError as e:
@@ -2438,8 +2458,10 @@ async def _import_template(pool: asyncpg.Pool, args: dict[str, object]) -> list[
         {
             "applied": report.applied,
             "no_op": report.no_op,
+            "dry_run": report.dry_run,
             "adds": len(report.diff.adds),
             "soft_updates": len(report.diff.soft_updates),
+            "list_view_plan": plan_json(report.list_view_plan),
         }
     )
 

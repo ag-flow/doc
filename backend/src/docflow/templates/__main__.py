@@ -5,26 +5,27 @@ import asyncio
 import pathlib
 import sys
 
-import yaml
-
 from docflow.config.settings import Settings
 from docflow.db.pool import open_pool
-from docflow.templates.importer import ImportConflictError, VersionConflictError, run_import
-from docflow.templates.models import Template
+from docflow.templates.bundle import load_bundle
+from docflow.templates.importer import (
+    ImportConflictError,
+    ImportReport,
+    VersionConflictError,
+    run_import,
+)
 
 
-def _load_template(path: pathlib.Path) -> Template:
-    with path.open() as f:
-        raw = yaml.safe_load(f)
-    return Template.model_validate(raw)
+def _print_views(report: ImportReport) -> None:
+    """Vues de liste (T5) : sans réponse possible ici, les défauts s'appliquent."""
+    for item in report.list_view_plan:
+        print(f"  vue {item.block}/{item.view} : {item.plan} → {item.action}")
 
 
-def _print_report(report: object) -> None:
-    from docflow.templates.importer import ImportReport
-
-    assert isinstance(report, ImportReport)
+def _print_report(report: ImportReport) -> None:
     if report.no_op:
         print("✓ no-op : même version déjà importée, rien à faire.")
+        _print_views(report)
         return
 
     diff = report.diff
@@ -41,6 +42,7 @@ def _print_report(report: object) -> None:
         for item in diff.conflicts:
             print(f"  ! {item.path} — {item.detail}", file=sys.stderr)
 
+    _print_views(report)
     if report.dry_run:
         print("(dry-run — rien n'a été écrit)")
     elif report.applied:
@@ -56,7 +58,7 @@ async def _main() -> None:
         "--file",
         required=True,
         type=pathlib.Path,
-        help="Chemin vers le fichier YAML du template",
+        help="Chemin vers le fichier YAML du template (ses vues : dossier <slug>.views/ voisin)",
     )
     parser.add_argument("--dry-run", action="store_true", help="Analyse sans écriture")
     args = parser.parse_args()
@@ -65,12 +67,18 @@ async def _main() -> None:
         print(f"Fichier introuvable : {args.file}", file=sys.stderr)
         sys.exit(1)
 
-    template = _load_template(args.file)
+    try:
+        bundle = load_bundle(args.file)
+    except ValueError as e:  # vue citée absente ou invalide : le fichier à corriger
+        print(str(e), file=sys.stderr)
+        sys.exit(4)
     settings = Settings()
     pool = await open_pool(settings.database_url)
 
     try:
-        report = await run_import(pool, args.workspace, template, dry_run=args.dry_run)
+        report = await run_import(
+            pool, args.workspace, bundle.template, dry_run=args.dry_run, views=bundle.views
+        )
         _print_report(report)
         sys.exit(0)
     except VersionConflictError as e:

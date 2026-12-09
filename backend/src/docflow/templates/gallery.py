@@ -10,7 +10,9 @@ import structlog
 import yaml
 
 from docflow.net.ssrf import SSRFError, validate_public_url
+from docflow.templates.bundle import VIEWS_DIR_SUFFIX, parse_view
 from docflow.templates.inheritance import resolve
+from docflow.templates.library_write import write_template_files
 from docflow.templates.models import Template
 
 log = structlog.get_logger(__name__)
@@ -106,7 +108,10 @@ async def fetch_template(source_url: str, template_slug: str) -> Template:
 async def pull_template(
     source_url: str, template_slug: str, templates_dir: pathlib.Path
 ) -> Template:
-    """Télécharge un template YAML et le sauvegarde dans templates_dir."""
+    """Télécharge un template YAML et les vues qu'il cite, puis les sauvegarde.
+
+    Tout est tiré et validé AVANT la première écriture : une vue manquante ou
+    invalide refuse le template entier et laisse la bibliothèque telle quelle."""
     if not _SLUG_RE.match(template_slug):
         raise ValueError(f"template_slug invalide : {template_slug!r}")
 
@@ -114,17 +119,28 @@ async def pull_template(
     async with httpx.AsyncClient() as client:
         yaml_text = await _fetch(client, f"{base}/{template_slug}.yaml")
 
-    # Valider avant d'écrire
-    raw = yaml.safe_load(yaml_text)
-    tpl = Template.model_validate(raw)
-    if tpl.template != template_slug:
-        raise ValueError(
-            f"le slug du YAML téléchargé ({tpl.template!r}) ne correspond pas "
-            f"au slug demandé ({template_slug!r})"
-        )
+        # Valider avant d'écrire
+        raw = yaml.safe_load(yaml_text)
+        tpl = Template.model_validate(raw)
+        if tpl.template != template_slug:
+            raise ValueError(
+                f"le slug du YAML téléchargé ({tpl.template!r}) ne correspond pas "
+                f"au slug demandé ({template_slug!r})"
+            )
+        # `list_views` est validé par regex par le modèle : chaque slug est sûr
+        # dans une URL avant même d'y être placé.
+        views: dict[str, str] = {}
+        for view_slug in tpl.list_views:
+            url = f"{base}/{template_slug}{VIEWS_DIR_SUFFIX}/{view_slug}.yaml"
+            text = await _fetch(client, url)
+            parse_view(template_slug, view_slug, text)
+            views[view_slug] = text
 
-    templates_dir.mkdir(parents=True, exist_ok=True)
-    dest = templates_dir / f"{template_slug}.yaml"
-    dest.write_text(yaml_text, encoding="utf-8")
-    log.info("gallery_template_pulled", template=template_slug, version=tpl.version)
+    write_template_files(templates_dir, template_slug, yaml_text, views)
+    log.info(
+        "gallery_template_pulled",
+        template=template_slug,
+        version=tpl.version,
+        list_views=len(views),
+    )
     return tpl

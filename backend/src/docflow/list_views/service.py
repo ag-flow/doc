@@ -18,6 +18,7 @@ import asyncpg
 from fastapi import HTTPException
 from pydantic import BaseModel
 
+from docflow.codecs.list_view import CONTENT_TYPE
 from docflow.db.helpers import require_workspace
 from docflow.documents.block_query import _resolve_block
 from docflow.documents.list_view_validation import ensure_list_view_valid
@@ -50,8 +51,16 @@ _INSERT_VIEW = """
 INSERT INTO document
     (title, type, functional_type_ref, parent, workspace_technical_key,
      data_block_ref, slug, is_list_view, updated_by)
-VALUES ($1, 'list-view', NULL, NULL, $2, $3, $4, true, $5)
+VALUES ($1, $6, NULL, NULL, $2, $3, $4, true, $5)
 RETURNING doc_technical_key AS id, title, slug, updated_at
+"""
+
+_BUMP_VIEW = """
+UPDATE document
+SET version = version + 1, title = $2, updated_at = now(),
+    updated_by = coalesce($3, updated_by)
+WHERE doc_technical_key = $1 AND is_list_view
+RETURNING version
 """
 
 
@@ -78,12 +87,48 @@ async def create_block_view(
         await ensure_list_view_valid(conn, ws_slug, data.content)
         async with conn.transaction():
             try:
-                row = await conn.fetchrow(_INSERT_VIEW, data.title, wk, block_id, data.slug, author)
+                row = await insert_list_view(
+                    conn, wk, block_id, data.title, data.slug, data.content, author
+                )
             except asyncpg.UniqueViolationError as exc:
+                # Une vue est un document RACINE : son slug est unique dans tout le
+                # workspace (index `document_slug_root_uix`), pas seulement dans le bloc.
                 raise HTTPException(
                     status_code=409,
-                    detail=f"slug '{data.slug}' déjà utilisé dans ce bloc",
+                    detail=(
+                        f"slug '{data.slug}' déjà utilisé par un document racine de ce"
+                        " workspace (une vue de liste en est un)"
+                    ),
                 ) from exc
-            assert row is not None
-            await insert_document_version(conn, row["id"], 1, data.title, data.content)
     return ListViewOut(**dict(row))
+
+
+async def insert_list_view(
+    conn: asyncpg.Connection,
+    wk: uuid.UUID,
+    block_id: uuid.UUID,
+    title: str,
+    slug: str | None,
+    content: str,
+    author: str | None,
+) -> asyncpg.Record:
+    """Insère une vue (document + révision 1) sur la connexion de l'appelant.
+
+    Primitive SANS transaction ni validation : l'appelant ouvre la transaction de
+    son opération (création de vue, import de template) et a validé la vue."""
+    row = await conn.fetchrow(_INSERT_VIEW, title, wk, block_id, slug, author, CONTENT_TYPE)
+    assert row is not None
+    await insert_document_version(conn, row["id"], 1, title, content)
+    return row
+
+
+async def replace_list_view(
+    conn: asyncpg.Connection, doc_id: uuid.UUID, title: str, content: str, author: str | None
+) -> int:
+    """Nouvelle révision d'une vue existante (écrasement par un template). Rend le
+    numéro de version écrit. Même contrat que `insert_list_view` : ni transaction
+    ni validation ici."""
+    version: int | None = await conn.fetchval(_BUMP_VIEW, doc_id, title, author)
+    assert version is not None, f"vue {doc_id} introuvable"
+    await insert_document_version(conn, doc_id, version, title, content)
+    return version

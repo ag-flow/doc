@@ -83,16 +83,21 @@ async def ensure_list_view_valid(conn: Any, ws_slug: str, content: str | None) -
         _reject(structure_errors)
 
     wk = await require_workspace(conn, ws_slug)
-    types, props = await _load_schema(conn, wk)
-    cross = _check_cross_refs(view, types, props)
+    types, props = await load_schema(conn, wk)
+    cross = check_cross_refs(view, types, props)
     if cross:
         _reject(cross)
 
 
-async def _load_schema(
-    conn: Any, wk: Any
-) -> tuple[set[str], dict[str, dict[str, tuple[str, bool]]]]:
-    """(types connus, {type: {prop: (prop_type, a_des_valeurs)}}) du workspace."""
+#: {type: {propriété: (type de propriété, a des valeurs autorisées)}}
+SchemaProps = dict[str, dict[str, tuple[str, bool]]]
+
+
+async def load_schema(conn: Any, wk: Any) -> tuple[set[str], SchemaProps]:
+    """(types connus, {type: {prop: (prop_type, a_des_valeurs)}}) du workspace.
+
+    Public pour l'import de template (T5), qui valide ses vues contre ce schéma
+    complété des types que le template apporte."""
     type_rows = await conn.fetch(
         "SELECT slug FROM functional_type WHERE workspace_technical_key = $1", wk
     )
@@ -103,11 +108,8 @@ async def _load_schema(
     return types, props
 
 
-def _check_cross_refs(
-    view: dict[str, Any],
-    types: set[str],
-    props: dict[str, dict[str, tuple[str, bool]]],
-) -> list[CodecError]:
+def check_cross_refs(view: dict[str, Any], types: set[str], props: SchemaProps) -> list[CodecError]:
+    """Renvois de la vue (types, propriétés, filtres) absents ou inadaptés au schéma."""
     errors: list[CodecError] = []
     allowed_types = tuple(sorted(types))
 

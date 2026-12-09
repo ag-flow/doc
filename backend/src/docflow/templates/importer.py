@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import asyncpg
@@ -11,8 +12,11 @@ from fastapi import HTTPException
 from docflow.documents.changelog import log_structure_change
 from docflow.documents.service import validate_scalar_value
 from docflow.templates import catalog
+from docflow.templates.bundle import TemplateView, require_views
 from docflow.templates.diff import DiffResult, compute_diff
 from docflow.templates.inheritance import resolve
+from docflow.templates.list_view_deposit import import_template_views
+from docflow.templates.list_view_plan import ListViewDecisions, PlanItem
 from docflow.templates.models import AllowedValueDef, ConstraintDef, PropDef, ResolvedType, Template
 
 if TYPE_CHECKING:
@@ -68,6 +72,9 @@ class ImportReport:
     no_op: bool  # vrai si == version (rien à faire)
     diff: DiffResult
     applied: bool = False
+    # Plan bloc × vue des vues de liste du template (T5) — appliqué, ou annoncé
+    # en dry_run. Vide pour un template sans vue.
+    list_view_plan: list[PlanItem] = field(default_factory=list)
 
 
 def _validate_target_types(resolved: list[ResolvedType], known_slugs: set[str]) -> None:
@@ -406,7 +413,12 @@ async def run_import(
     template: Template,
     *,
     dry_run: bool = False,
+    views: Mapping[str, TemplateView] | None = None,
+    list_view_decisions: ListViewDecisions | None = None,
 ) -> ImportReport:
+    """Importe un template. `views` : ses vues de liste (cf. `bundle.load_bundle`),
+    obligatoires dès qu'il en cite ; `list_view_decisions` : les réponses données,
+    vue par vue (défaut : garder une vue différente, remettre une vue supprimée)."""
     resolved = resolve(template)
 
     async with pool.acquire() as conn:
@@ -421,7 +433,16 @@ async def run_import(
         # sinon deux imports concurrents lisent le même état, passent tous deux
         # le contrôle de régression et le dernier committé fait foi.
         async with conn.transaction():
-            report = await _run_import_tx(conn, wk, ws_slug, template, resolved, dry_run=dry_run)
+            report = await _run_import_tx(
+                conn,
+                wk,
+                ws_slug,
+                template,
+                resolved,
+                dry_run=dry_run,
+                views=views,
+                list_view_decisions=list_view_decisions,
+            )
 
     if report.no_op:
         log.info(
@@ -456,7 +477,31 @@ async def _run_import_tx(
     resolved: list[ResolvedType],
     *,
     dry_run: bool,
+    views: Mapping[str, TemplateView] | None = None,
+    list_view_decisions: ListViewDecisions | None = None,
 ) -> ImportReport:
+    # Une vue citée sans son contenu refuse le template avant toute lecture.
+    require_views(template, views or {})
+
+    async def _views_plan() -> list[PlanItem]:
+        # Vues de liste (T5) : après l'écriture des types, dans cette transaction.
+        # Une vue invalide lève et annule l'import entier, types compris.
+        try:
+            return await import_template_views(
+                conn,
+                uuid.UUID(wk),
+                template,
+                resolved,
+                views or {},
+                list_view_decisions or {},
+                dry_run=dry_run,
+            )
+        except asyncpg.UniqueViolationError as e:
+            raise ConcurrentImportError(
+                f"import concurrent du template '{template.template}' sur le workspace"
+                f" '{ws_slug}' : vues déjà déposées, rejouer l'import"
+            ) from e
+
     # Dépendances d'abord : un template manquant se nomme, il ne se déduit pas
     # d'un type introuvable trois étapes plus loin.
     await _validate_dependencies(conn, wk, template)
@@ -488,13 +533,16 @@ async def _run_import_tx(
             # les imports antérieurs à la colonne source_template n'ont pas
             # de provenance — l'estampiller même quand l'import est no_op.
             await _stamp_provenance(conn, wk, template.template, type_slugs)
-        return ImportReport(dry_run=dry_run, no_op=True, diff=diff)
+        # La réconciliation des vues tourne aussi sur un import no_op.
+        plan = await _views_plan()
+        return ImportReport(dry_run=dry_run, no_op=True, diff=diff, list_view_plan=plan)
 
     if diff.has_conflict:
         raise ImportConflictError(diff)
 
     if dry_run:
-        return ImportReport(dry_run=True, no_op=False, diff=diff)
+        plan = await _views_plan()
+        return ImportReport(dry_run=True, no_op=False, diff=diff, list_view_plan=plan)
 
     try:
         await _write_types(conn, wk, template.template, resolved, diff)
@@ -509,6 +557,7 @@ async def _run_import_tx(
     # Une seule entrée feed par import : signal d'invalidation globale
     # (types/propriétés créés par _write_types en SQL direct).
     await log_structure_change(conn, uuid.UUID(wk), "template", "U")
+    plan = await _views_plan()
 
     if not await _record_import(conn, wk, template.template, template.version):
         raise VersionConflictError(
@@ -516,4 +565,4 @@ async def _run_import_tx(
             f" une version plus récente que {template.version}"
         )
 
-    return ImportReport(dry_run=False, no_op=False, diff=diff, applied=True)
+    return ImportReport(dry_run=False, no_op=False, diff=diff, applied=True, list_view_plan=plan)

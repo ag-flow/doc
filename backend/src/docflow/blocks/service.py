@@ -183,6 +183,7 @@ async def _auto_import_template(
     bloc échoue ensuite (slug déjà pris), l'import est annulé — jamais d'état partiel.
     """
     from docflow.templates import catalog
+    from docflow.templates.bundle import TemplateViewError
     from docflow.templates.importer import (
         ConcurrentImportError,
         ImportConflictError,
@@ -192,13 +193,20 @@ async def _auto_import_template(
     from docflow.templates.inheritance import resolve
 
     try:
-        template = catalog.find_template(template_slug)
+        # Le template ET ses vues de liste (T5) : l'import en fait la copie au
+        # workspace, que le dépôt de création du bloc lit ensuite.
+        bundle = catalog.find_bundle(template_slug)
+    except TemplateViewError as exc:
+        raise HTTPException(status_code=422, detail=f"import template : {exc}") from exc
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
+    template = bundle.template
     resolved = resolve(template)
     try:
-        await _run_import_tx(conn, str(wk), ws_slug, template, resolved, dry_run=False)
+        await _run_import_tx(
+            conn, str(wk), ws_slug, template, resolved, dry_run=False, views=bundle.views
+        )
     except VersionConflictError:
         pass  # version antérieure/égale déjà installée — on continue (idempotent)
     except ConcurrentImportError as exc:
@@ -208,6 +216,23 @@ async def _auto_import_template(
     except ValueError as exc:
         # p. ex. UnresolvedTargetTypeError : template mal formé.
         raise HTTPException(status_code=422, detail=f"import template : {exc}") from exc
+
+
+async def _deposit_template_views(
+    conn: asyncpg.Connection, wk: uuid.UUID, block_id: uuid.UUID
+) -> None:
+    """Dépose dans le bloc créé les vues du template de son type (T5, I2-b).
+
+    Dans la transaction de création : un bloc et ses vues naissent ensemble."""
+    from docflow.templates.list_view_deposit import deposit_on_new_block
+
+    try:
+        await deposit_on_new_block(conn, wk, block_id)
+    except asyncpg.UniqueViolationError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="vues de liste déposées par une opération concurrente : rejouer la création",
+        ) from exc
 
 
 async def create_block(pool: asyncpg.Pool, ws_slug: str, data: DataBlockCreate) -> DataBlockOut:
@@ -260,6 +285,7 @@ async def create_block(pool: asyncpg.Pool, ws_slug: str, data: DataBlockCreate) 
                 ) from exc
             assert row is not None
             await log_structure_change(conn, wk, "block", "C", row["id"])
+            await _deposit_template_views(conn, wk, row["id"])
             # Provenance du type RACINE : c'est elle qui permet à l'appelant de
             # trier les blocs qu'il traite sans énumérer leurs slugs.
             source_template = await conn.fetchval(

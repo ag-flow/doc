@@ -86,12 +86,26 @@ class Template(BaseModel):
     # toute seule — elle se déclare pour que le refus nomme ce qui manque, au
     # lieu de rendre un slug de type que personne ne sait rattacher.
     requires: list[str] = Field(default_factory=list)
+    # Vues de liste déposées par le template (T5) : slugs seuls, le contenu vit
+    # dans `<template>.views/<slug>.yaml` à côté du YAML (cf. `bundle`). Absente
+    # = aucune vue = comportement d'avant T5.
+    list_views: list[str] = Field(default_factory=list)
     functional_types: list[TypeDef]
 
     @field_validator("requires")
     @classmethod
     def _requires_valid(cls, v: list[str]) -> list[str]:
         return [validate_slug(s, "requires") for s in v]
+
+    @field_validator("list_views")
+    @classmethod
+    def _list_views_valid(cls, v: list[str]) -> list[str]:
+        # Validé ici, AVANT tout usage : chaque slug devient un nom de fichier.
+        slugs = [validate_slug(s, "list_views") for s in v]
+        doubles = sorted({s for s in slugs if slugs.count(s) > 1})
+        if doubles:
+            raise ValueError(f"list_views : slug(s) en double : {', '.join(doubles)}")
+        return slugs
 
 
 # ── Resolved (post-inheritance, concrete only) ─────────────────────────────

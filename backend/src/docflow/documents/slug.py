@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 import unicodedata
 import uuid
+from collections.abc import Collection
 
 import asyncpg
 
@@ -29,8 +30,8 @@ def document_base_slug(title: str) -> str:
     """
     s = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode("ascii")
     s = s.strip().lower()
-    s = re.sub(r"[^a-z0-9\s-]", "", s)   # garde alphanum, espaces, tirets
-    s = re.sub(r"\s+", "-", s)           # espaces → tirets
+    s = re.sub(r"[^a-z0-9\s-]", "", s)  # garde alphanum, espaces, tirets
+    s = re.sub(r"\s+", "-", s)  # espaces → tirets
     s = re.sub(r"-+", "-", s).strip("-")  # collapse + trim des tirets
     s = s[:_MAX_BASE].strip("-")
     return s if len(s) >= 2 else "doc"
@@ -41,9 +42,13 @@ async def next_free_child_suffix(
     wk: uuid.UUID,
     parent_id: uuid.UUID | None,
     base: str,
+    reserved: Collection[str] = (),
 ) -> int:
     """Suffixe libre pour `base` dans la fratrie : 0 (= `base`) ou le plus petit
-    N≥2 tel que `base-N` soit libre. Portée : (workspace, parent) ou racine."""
+    N≥2 tel que `base-N` soit libre. Portée : (workspace, parent) ou racine.
+
+    `reserved` : slugs déjà promis par l'appelant mais pas encore écrits (un plan
+    calculé à blanc, dont plusieurs dépôts se disputeraient la même base)."""
     if parent_id is None:
         rows = await conn.fetch(
             "SELECT slug FROM document "
@@ -61,7 +66,7 @@ async def next_free_child_suffix(
             parent_id,
             base,
         )
-    used = {r["slug"] for r in rows}
+    used = {r["slug"] for r in rows} | set(reserved)
     if base not in used:
         return 0
     i = 2

@@ -157,6 +157,36 @@ def template_fixtures_dir() -> pathlib.Path:
     return pathlib.Path(__file__).parent / "fixtures" / "templates"
 
 
+@pytest.fixture(scope="session")
+def views_fixtures_dir() -> pathlib.Path:
+    """Bibliothèque figée d'un template qui cite des vues de liste (T5).
+
+    Dossier à part du jeu `agile-basic` v2 : y ajouter un template changerait ce
+    que voient les tests qui installent `template_fixtures_dir` tel quel.
+    """
+    return pathlib.Path(__file__).parent / "fixtures" / "templates_with_views"
+
+
+@pytest.fixture()
+def views_lib(tmp_path: pathlib.Path, views_fixtures_dir: pathlib.Path) -> pathlib.Path:
+    """Copie modifiable de `views_fixtures_dir` : un test y écrit ses versions."""
+    dest = tmp_path / "views-lib"
+    shutil.copytree(views_fixtures_dir, dest)
+    return dest
+
+
+@pytest.fixture()
+async def tlv_ws(db_pool: asyncpg.Pool) -> AsyncIterator[uuid.UUID]:
+    """Workspace `tlv-ws` des tests de vues de template ; supprimé (+ cascade) après."""
+    await db_pool.execute("DELETE FROM workspace WHERE slug = 'tlv-ws'")
+    wk: uuid.UUID = await db_pool.fetchval(
+        "INSERT INTO workspace (slug, label) VALUES ('tlv-ws', 'Vues de template')"
+        " RETURNING workspace_technical_key"
+    )
+    yield wk
+    await db_pool.execute("DELETE FROM workspace WHERE slug = 'tlv-ws'")
+
+
 @pytest.fixture()
 def installed_template_fixtures(
     tmp_path: pathlib.Path,
@@ -165,20 +195,19 @@ def installed_template_fixtures(
 ) -> pathlib.Path:
     """Installe les templates figés comme templates de l'application ; cède leur dossier.
 
-    Le routeur REST, le catalogue partagé et le serveur MCP lisent chacun leur
-    propre constante pour ce dossier : on les redirige toutes les trois, sinon un
-    chemin qui traverse deux modules lirait un dossier vide. Les fichiers sont
-    copiés dans `tmp_path` parce que la suppression d'un template efface son
-    fichier : un test ne doit jamais pouvoir altérer les données versionnées.
+    Le routeur REST et le catalogue partagé (que lit aussi le serveur MCP)
+    lisent chacun leur propre constante pour ce dossier : on les redirige toutes
+    les deux, sinon un chemin qui traverse deux modules lirait un dossier vide.
+    Les fichiers sont copiés dans `tmp_path` parce que la suppression d'un
+    template efface son fichier : un test ne doit jamais pouvoir altérer les
+    données versionnées.
     """
-    import docflow.mcp.server as mcp_server
     from docflow.templates import catalog, router
 
     installed = tmp_path / "templates"
     shutil.copytree(template_fixtures_dir, installed)
     monkeypatch.setattr(router, "_TEMPLATES_DIR", installed)
     monkeypatch.setattr(catalog, "TEMPLATES_DIR", installed)
-    monkeypatch.setattr(mcp_server, "_TEMPLATES_DIR", installed)
     return installed
 
 

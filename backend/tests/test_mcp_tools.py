@@ -16,7 +16,6 @@ import pytest
 import yaml
 from mcp.types import CallToolResult
 
-import docflow.mcp.server as mcp_server_mod
 from docflow.mcp.server import (
     _TOOLS,
     _block_exists,
@@ -45,6 +44,7 @@ from docflow.mcp.server import (
     _workspace_exists,
     configure,
 )
+from docflow.templates import catalog as tpl_catalog
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -1212,7 +1212,8 @@ _MCP_TPL = {
 @pytest.fixture()
 def mcp_templates_dir(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
     (tmp_path / "mcp-tpl.yaml").write_text(yaml.dump(_MCP_TPL, allow_unicode=True))
-    monkeypatch.setattr(mcp_server_mod, "_TEMPLATES_DIR", tmp_path)
+    # Le MCP lit les templates par le catalogue partagé (plus de constante propre).
+    monkeypatch.setattr(tpl_catalog, "TEMPLATES_DIR", tmp_path)
     return tmp_path
 
 

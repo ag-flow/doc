@@ -15,6 +15,7 @@ from fastapi import HTTPException
 from docflow.blocks import service as block_svc
 from docflow.schemas.block import DataBlockCreate
 from docflow.templates import catalog
+from docflow.templates.bundle import TemplateBundle
 from docflow.templates.models import Template
 
 _WS = "test-ws"  # fourni par la fixture test_workspace
@@ -33,16 +34,17 @@ def _tpl(slug: str, type_slugs: list[str]) -> Template:
 
 @pytest.fixture()
 def stub_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
-    """catalog.find_template sans filesystem : 't-min' (type note), 't-two'
-    (note + extra), tout autre slug → introuvable (ValueError → 404)."""
+    """catalog.find_bundle sans filesystem : 't-min' (type note), 't-two'
+    (note + extra), sans vue de liste ; tout autre slug → introuvable
+    (ValueError → 404). L'auto-import lit le template AVEC ses vues (T5)."""
     known = {"t-min": _tpl("t-min", ["note"]), "t-two": _tpl("t-two", ["note", "extra"])}
 
-    def _fake(slug: str) -> Template:
+    def _fake(slug: str) -> TemplateBundle:
         if slug in known:
-            return known[slug]
+            return TemplateBundle(template=known[slug], views={})
         raise ValueError(f"template '{slug}' introuvable")
 
-    monkeypatch.setattr(catalog, "find_template", _fake)
+    monkeypatch.setattr(catalog, "find_bundle", _fake)
 
 
 async def _type_exists(pool: asyncpg.Pool, slug: str) -> bool:

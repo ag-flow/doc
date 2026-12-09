@@ -1,0 +1,109 @@
+# Template de TEST — dépôt de vues de liste par un template (ticket T5).
+#
+# Les deux vues citées sont des copies À L'OCTET PRÈS des vues publiées dans la
+# galerie (relevées le 2026-12-09) ; aucun test ne lit le réseau :
+#   vues-demo.views/backlog.yaml        ← Docflow/templates/agile-basic.views/backlog.yaml
+#     sha256 334c1b504258d4a948757df348d238d0c284f86bbdb8d243bd8990e3d10c6b03
+#   vues-demo.views/documentation.yaml  ← Docflow/templates/knowledge-base.views/documentation.yaml
+#     sha256 b0f3f2dad26be9acd172517297ab522ee56aecd0e51cf547332aae0d28c45644
+# (dépôt ag-flow/ressources, branche main.)
+#
+# Les types ci-dessous sont le strict nécessaire pour que ces deux vues soient
+# valides contre le workspace : deux racines (`epic`, `section`), donc deux
+# familles de blocs — « Backlog » ne vise que les blocs `epic`, « Documentation »
+# que les blocs `section` (règle I1 du ticket).
+version: 1
+template: vues-demo
+label: "Vues de démonstration (tests)"
+list_views: [backlog, documentation]
+
+functional_types:
+  - slug: base_statusable
+    abstract: true
+    properties:
+      - slug: statut
+        label: Statut
+        type: restricted_list
+        allowed_values:
+          - { slug: a_faire,  label: "À faire",  position: 0 }
+          - { slug: en_cours, label: "En cours", position: 1 }
+          - { slug: fait,     label: "Fait",     position: 2 }
+
+  - slug: epic
+    label: Epic
+    inherit: base_statusable
+    parent: null
+  - slug: feature
+    label: Feature
+    inherit: base_statusable
+    parent: epic
+  - slug: enabler
+    label: Enabler
+    inherit: base_statusable
+    parent: epic
+  - slug: bug
+    label: Bug
+    inherit: base_statusable
+    parent: epic
+    properties:
+      - slug: severite
+        label: Sévérité
+        type: restricted_list
+        allowed_values:
+          - { slug: mineure,  label: "Mineure",  position: 0 }
+          - { slug: majeure,  label: "Majeure",  position: 1 }
+
+  - slug: base_editorial
+    abstract: true
+    properties:
+      - slug: statut
+        label: Statut
+        type: restricted_list
+        allowed_values:
+          - { slug: brouillon, label: "Brouillon", position: 0 }
+          - { slug: publie,    label: "Publié",    position: 1 }
+      - slug: audience
+        label: Audience
+        type: restricted_list
+        allowed_values:
+          - { slug: interne, label: "Interne", position: 0 }
+          - { slug: externe, label: "Externe", position: 1 }
+      - slug: derniere_revision
+        label: "Dernière révision"
+        type: date
+
+  - slug: section
+    label: Section
+    parent: null
+  - slug: article
+    label: Article
+    inherit: base_editorial
+    parent: section
+  - slug: faq
+    label: FAQ
+    inherit: base_editorial
+    parent: section
+  - slug: runbook
+    label: Runbook
+    inherit: base_editorial
+    parent: section
+    properties:
+      - slug: urgence
+        label: Urgence
+        type: restricted_list
+        allowed_values:
+          - { slug: routine,  label: "Routine",  position: 0 }
+          - { slug: critique, label: "Critique", position: 1 }
+  - slug: adr
+    label: ADR
+    parent: section
+    properties:
+      - slug: decision
+        label: Décision
+        type: restricted_list
+        allowed_values:
+          - { slug: proposee, label: "Proposée", position: 0 }
+          - { slug: acceptee, label: "Acceptée", position: 1 }
+      - slug: date_decision
+        label: Date de décision
+        type: date

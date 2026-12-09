@@ -10,9 +10,10 @@ import structlog
 import yaml
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse, Response
-from pydantic import BaseModel, HttpUrl, field_validator
+from pydantic import BaseModel, Field, HttpUrl, field_validator
 
 from docflow.auth.deps import require_api_key_admin_write, require_authenticated
+from docflow.templates.bundle import TemplateViewError, load_bundle
 from docflow.templates.gallery import (
     GalleryError,
     RemoteTemplateData,
@@ -29,6 +30,13 @@ from docflow.templates.importer import (
     run_import,
 )
 from docflow.templates.inheritance import InheritanceCycleError, resolve
+from docflow.templates.list_view_plan import ListViewDecisionError, ListViewDecisions
+from docflow.templates.list_view_schemas import (
+    ListViewPlanItemOut,
+    decision_error_detail,
+    plan_out,
+    view_error_detail,
+)
 from docflow.templates.models import Template
 from docflow.workspaces.access import require_ws_access
 
@@ -65,6 +73,9 @@ class ImportTemplateIn(BaseModel):
 
     template: str
     dry_run: bool = False
+    # Réponses aux questions du plan de vues (T5), vue par vue ; absentes = défaut
+    # (garder une vue différente, remettre une vue supprimée).
+    list_view_decisions: ListViewDecisions = Field(default_factory=dict)
 
 
 class TemplateUploadIn(BaseModel):
@@ -78,6 +89,8 @@ class ImportResultOut(BaseModel):
     no_op: bool
     adds: int
     soft_updates: int
+    # Plan bloc × vue des vues de liste du template (T5), appliqué ou annoncé.
+    list_view_plan: list[ListViewPlanItemOut] = Field(default_factory=list)
 
 
 class WorkspaceTemplateOut(BaseModel):
@@ -564,12 +577,21 @@ async def import_template(
 ) -> ImportResultOut:
     require_api_key_admin_write(request)
     yaml_file = _find_template_file(body.template)
-    with yaml_file.open() as f:
-        raw = yaml.safe_load(f)
-    tpl = Template.model_validate(raw)
     pool = request.app.state.pool
     try:
-        report = await run_import(pool, ws_slug, tpl, dry_run=body.dry_run)
+        bundle = load_bundle(yaml_file)  # le template et ses vues de liste (T5)
+        report = await run_import(
+            pool,
+            ws_slug,
+            bundle.template,
+            dry_run=body.dry_run,
+            views=bundle.views,
+            list_view_decisions=body.list_view_decisions,
+        )
+    except TemplateViewError as e:
+        raise HTTPException(status_code=422, detail=view_error_detail(e)) from e
+    except ListViewDecisionError as e:
+        raise HTTPException(status_code=422, detail=decision_error_detail(e)) from e
     except VersionConflictError as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
     except ConcurrentImportError as e:
@@ -595,6 +617,7 @@ async def import_template(
         no_op=report.no_op,
         adds=len(report.diff.adds),
         soft_updates=len(report.diff.soft_updates),
+        list_view_plan=plan_out(report.list_view_plan),
     )
 
 
