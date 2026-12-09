@@ -1,11 +1,15 @@
 import { describe, it, expect } from 'vitest'
 import i18n from '../lib/i18n'
+import { ApiError } from '../lib/api'
 import {
   buildDecisions,
+  carryOverAnswers,
   describeImportResult,
+  isStalePlanRefusal,
   missingCount,
   questionsOf,
   withAnswer,
+  type ListViewDecisionsRefusal,
   type ListViewPlanItem,
   type TemplateImportResult,
 } from '../lib/listViewPlan'
@@ -79,6 +83,80 @@ describe('réponses vue par vue', () => {
   it('une réponse à une vue sans question n\'est jamais envoyée', () => {
     const answers = { epics: { backlog: 'keep' as const, bugs: 'restore' as const }, docs: { faq: 'overwrite' as const } }
     expect(buildDecisions(questions, answers)).toEqual({ epics: { backlog: 'keep', bugs: 'restore' } })
+  })
+})
+
+describe('carryOverAnswers — la situation a changé depuis l\'analyse', () => {
+  const before = questionsOf(PLAN)
+  const answered = { epics: { backlog: 'keep' as const, bugs: 'skip' as const } }
+
+  it('garde une réponse quand la même question se pose encore (même bloc, même vue, même type)', () => {
+    const fresh = [
+      item({ block: 'epics', view: 'backlog', plan: 'ask_overwrite', locally_modified: true, template_changed: true }),
+      item({ block: 'epics', view: 'bugs', plan: 'ask_restore' }),
+    ]
+    expect(carryOverAnswers(before, answered, fresh)).toEqual(answered)
+  })
+
+  it('vide une réponse dont la question a changé de type ou n\'existe plus', () => {
+    const fresh = [
+      // La vue « bugs » a été remise par quelqu'un puis modifiée : ce n'est plus
+      // la question « remettre ? » à laquelle l'utilisateur a répondu.
+      item({ block: 'epics', view: 'bugs', plan: 'ask_overwrite', locally_modified: true, template_changed: false }),
+      // « backlog » est redevenue identique au template : plus de question.
+      item({ block: 'epics', view: 'backlog', plan: 'unchanged' }),
+    ]
+    expect(carryOverAnswers(before, answered, fresh)).toEqual({})
+  })
+
+  it('une question nouvelle n\'est jamais présélectionnée', () => {
+    const fresh = [
+      item({ block: 'epics', view: 'backlog', plan: 'ask_overwrite' }),
+      item({ block: 'docs', view: 'documentation', plan: 'ask_restore' }),
+      item({ block: 'epics-2', view: 'backlog', plan: 'ask_overwrite' }),
+    ]
+    const carried = carryOverAnswers(before, answered, fresh)
+    expect(carried).toEqual({ epics: { backlog: 'keep' } })
+    expect(missingCount(questionsOf(fresh), carried)).toBe(2)
+  })
+
+  it('une réponse donnée à une question qui n\'était pas posée n\'est pas reprise', () => {
+    const fresh = [item({ block: 'docs', view: 'faq', plan: 'ask_overwrite' })]
+    expect(carryOverAnswers(before, { docs: { faq: 'overwrite' } }, fresh)).toEqual({})
+  })
+
+  it('ne modifie pas les réponses reçues (état React)', () => {
+    const answers = { epics: { backlog: 'keep' as const, bugs: 'skip' as const } }
+    carryOverAnswers(before, answers, [item({ block: 'epics', view: 'backlog', plan: 'ask_overwrite' })])
+    expect(answers).toEqual({ epics: { backlog: 'keep', bugs: 'skip' } })
+  })
+})
+
+describe('isStalePlanRefusal', () => {
+  /** Refus tel que le rend le serveur sous `require_list_view_decisions`. */
+  const refusal: ListViewDecisionsRefusal = {
+    message: 'questions de vues sans réponse',
+    issues: ["bloc 'docs', vue 'documentation' : ask_restore, réponse attendue (restore ou skip)"],
+    unanswered: [{ block: 'docs', view: 'documentation', plan: 'ask_restore' }],
+    list_view_plan: [item({ block: 'docs', view: 'documentation', plan: 'ask_restore' })],
+  }
+
+  it('reconnaît le refus « questions sans réponse » à sa forme', () => {
+    expect(isStalePlanRefusal(new ApiError(422, refusal, refusal.message))).toBe(true)
+  })
+
+  it('reconnaît aussi « décisions de vues refusées », qui porte le plan sous le drapeau', () => {
+    const refused = { ...refusal, message: 'décisions de vues refusées', unanswered: [] }
+    expect(isStalePlanRefusal(new ApiError(422, refused, refused.message))).toBe(true)
+  })
+
+  it('ne confond pas les autres refus', () => {
+    const viewError = { message: 'vue invalide', file: 'a.views/b.yaml', issues: ['levels requis'] }
+    expect(isStalePlanRefusal(new ApiError(422, viewError, viewError.message))).toBe(false)
+    expect(isStalePlanRefusal(new ApiError(409, 'import concurrent', 'import concurrent'))).toBe(false)
+    expect(isStalePlanRefusal(new ApiError(500, refusal, 'x'))).toBe(false)
+    expect(isStalePlanRefusal(new Error('réseau'))).toBe(false)
+    expect(isStalePlanRefusal(null)).toBe(false)
   })
 })
 

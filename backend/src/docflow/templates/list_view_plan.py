@@ -5,7 +5,9 @@ Partie PURE de la réconciliation — aucune connexion :
   tous les types que la vue cite ;
 - table de décision bloc × vue, à partir de la trace de dépôt ;
 - I5, décisions : défaut `keep` (vue différente) et `restore` (vue supprimée) ;
-  une réponse qui ne correspond à aucune question posée est refusée.
+  une réponse qui ne correspond à aucune question posée est refusée. Quand
+  l'appelant l'exige (l'interface), aucun défaut : une question sans réponse
+  refuse aussi l'import.
 """
 
 from __future__ import annotations
@@ -41,9 +43,38 @@ _ACTION_OF: dict[ListViewDecision, ActionKind] = {
 class ListViewDecisionError(ValueError):
     """Réponse inadaptée à la situation d'une vue (422) : rien n'est écrit."""
 
+    #: Phrase du refus, reprise telle quelle par le corps 422 (cf. `list_view_schemas`).
+    summary = "décisions de vues refusées"
+
     def __init__(self, issues: list[str]) -> None:
-        super().__init__("décisions de vues refusées : " + " ; ".join(issues))
+        super().__init__(f"{self.summary} : " + " ; ".join(issues))
         self.issues = issues
+
+
+class ListViewDecisionsRequiredError(ListViewDecisionError):
+    """Les réponses ne couvrent plus exactement les questions du plan courant, alors
+    que l'appelant exige qu'aucun défaut ne réponde à sa place (l'interface).
+
+    Cas typique : la situation a changé entre le dry_run et l'import, et une question
+    nouvelle est apparue. 422, rien n'est écrit. `unanswered` : questions sans aucune
+    réponse ; `plan` : le plan courant, sans décision ni action (rien n'est appliqué),
+    de quoi reposer les questions."""
+
+    def __init__(
+        self, refused: list[str], unanswered: list[PlanItem], plan: list[PlanItem]
+    ) -> None:
+        # Une réponse inadaptée reste le refus principal ; sinon, des questions manquent.
+        self.summary = (
+            ListViewDecisionError.summary if refused else "questions de vues sans réponse"
+        )
+        missing = [
+            f"bloc '{i.block}', vue '{i.view}' : {i.plan}, réponse attendue"
+            f" ({' ou '.join(_ALLOWED[i.plan])})"
+            for i in unanswered
+        ]
+        super().__init__(refused + missing)
+        self.unanswered = unanswered
+        self.plan = plan
 
 
 @dataclass(frozen=True)
@@ -128,11 +159,34 @@ def classify(
     return item
 
 
-def resolve_decisions(items: list[PlanItem], decisions: ListViewDecisions) -> None:
+def resolve_decisions(
+    items: list[PlanItem], decisions: ListViewDecisions, *, require_explicit: bool = False
+) -> None:
     """Pose sur chaque question la décision donnée, ou le défaut ; et l'action qui suit.
 
     Toutes les réponses inadaptées sont rapportées d'un coup (`ListViewDecisionError`),
-    avant toute écriture."""
+    avant toute écriture. `require_explicit` : aucun défaut ne répond — une question
+    sans réponse refuse aussi, avec les réponses inadaptées
+    (`ListViewDecisionsRequiredError`, qui porte le plan courant)."""
+    issues = _refused(items, decisions)
+    if require_explicit:
+        unanswered = [
+            i for i in items if i.plan in _ALLOWED and i.view not in decisions.get(i.block, {})
+        ]
+        if issues or unanswered:
+            raise ListViewDecisionsRequiredError(issues, unanswered, items)
+    elif issues:
+        raise ListViewDecisionError(issues)
+    for item in items:
+        if item.plan in _ALLOWED:
+            item.decision = decisions.get(item.block, {}).get(item.view, _ALLOWED[item.plan][0])
+            item.action = _ACTION_OF[item.decision]
+        elif item.plan == "deposit":
+            item.action = "deposited"
+
+
+def _refused(items: list[PlanItem], decisions: ListViewDecisions) -> list[str]:
+    """Réponses qui ne correspondent à aucune question posée, ou qui ne s'y appliquent pas."""
     by_key = {(i.block, i.view): i for i in items}
     issues: list[str] = []
     for block, answers in decisions.items():
@@ -150,11 +204,4 @@ def resolve_decisions(items: list[PlanItem], decisions: ListViewDecisions) -> No
                     f"bloc '{block}', vue '{view}' : '{decision}' ne s'applique pas à"
                     f" {item.plan} (attendu : {attendu})"
                 )
-    if issues:
-        raise ListViewDecisionError(issues)
-    for item in items:
-        if item.plan in _ALLOWED:
-            item.decision = decisions.get(item.block, {}).get(item.view, _ALLOWED[item.plan][0])
-            item.action = _ACTION_OF[item.decision]
-        elif item.plan == "deposit":
-            item.action = "deposited"
+    return issues

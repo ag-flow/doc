@@ -66,11 +66,15 @@ async def import_template_views(
     decisions: ListViewDecisions,
     *,
     dry_run: bool,
+    require_decisions: bool = False,
 ) -> list[PlanItem]:
     """Valide, copie (I3) puis réconcilie. Même chemin en `dry_run`, sans écriture.
 
     `TemplateViewError` si une vue cite un type ou une propriété que ni le
-    workspace ni le template ne fournissent : l'appelant annule l'import entier."""
+    workspace ni le template ne fournissent : l'appelant annule l'import entier.
+    `require_decisions` : aucun défaut ne répond à une question — sans réponse,
+    l'import réel lève `ListViewDecisionsRequiredError` (le dry_run, qui sert à
+    connaître les questions, ne refuse jamais pour une réponse manquante)."""
     ordered = [views[slug] for slug in template.list_views]
     types, props = await load_schema(conn, wk)
     _add_template_types(types, props, resolved)
@@ -91,7 +95,9 @@ async def import_template_views(
     for rt in resolved:  # en dry_run, les types du template ne sont pas encore écrits
         parents.setdefault(rt.slug, rt.parent)
     steps = await _plan(conn, template.template, ordered, blocks, parents)
-    resolve_decisions([s.item for s in steps], decisions)
+    resolve_decisions(
+        [s.item for s in steps], decisions, require_explicit=require_decisions and not dry_run
+    )
     await _execute(conn, wk, template.template, steps, dry_run=dry_run)
     return [s.item for s in steps]
 

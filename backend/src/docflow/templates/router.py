@@ -44,6 +44,7 @@ from docflow.templates.library_schemas import (
 from docflow.templates.library_write import delete_template_files
 from docflow.templates.list_view_plan import ListViewDecisionError, ListViewDecisions
 from docflow.templates.list_view_schemas import (
+    REQUIRE_DECISIONS_DESCRIPTION,
     ListViewPlanItemOut,
     decision_error_detail,
     plan_out,
@@ -77,6 +78,10 @@ class ImportTemplateIn(BaseModel):
     # Réponses aux questions du plan de vues (T5), vue par vue ; absentes = défaut
     # (garder une vue différente, remettre une vue supprimée).
     list_view_decisions: ListViewDecisions = Field(default_factory=dict)
+    # Vrai depuis l'interface : aucun défaut ne répond à la place de l'utilisateur.
+    require_list_view_decisions: bool = Field(
+        default=False, description=REQUIRE_DECISIONS_DESCRIPTION
+    )
 
 
 class ImportResultOut(BaseModel):
@@ -504,10 +509,11 @@ async def import_template(
             dry_run=body.dry_run,
             views=bundle.views,
             list_view_decisions=body.list_view_decisions,
+            require_list_view_decisions=body.require_list_view_decisions,
         )
     except TemplateViewError as e:
         raise HTTPException(status_code=422, detail=view_error_detail(e)) from e
-    except ListViewDecisionError as e:
+    except ListViewDecisionError as e:  # questions sans réponse exigée comprises
         raise HTTPException(status_code=422, detail=decision_error_detail(e)) from e
     except VersionConflictError as e:
         raise HTTPException(status_code=409, detail=str(e)) from e

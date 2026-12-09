@@ -14,7 +14,10 @@ from docflow.config.settings import Settings
 from docflow.mcp import artifact_tools, calllog, dataset_tools, errors
 from docflow.mcp.coerce import as_bool
 from docflow.mcp.session import acting_identity, current_session, require_identity
-from docflow.templates.list_view_schemas import DECISIONS_JSON_SCHEMA
+from docflow.templates.list_view_schemas import (
+    DECISIONS_JSON_SCHEMA,
+    REQUIRE_DECISIONS_JSON_SCHEMA,
+)
 from docflow.workspaces.access import accessible_workspace_slugs, user_can_access_workspace
 
 # Les templates se lisent par `templates.catalog` (dossier, vues de liste) : aucune
@@ -643,6 +646,9 @@ _TOOLS: list[Tool] = [
             "'overwrite' ; une vue supprimée est remise sauf réponse 'skip' ; une vue "
             "faite main n'est jamais touchée. dry_run=true annonce tout cela sans rien "
             "écrire : l'appeler d'abord pour connaître les questions (plan ask_*). "
+            "require_list_view_decisions=true supprime ces défauts : chaque question "
+            "doit avoir sa réponse, sinon l'import est refusé (invalid, rien d'écrit) "
+            "avec error_detail {issues, unanswered, list_view_plan} pour les reposer. "
             "Retourne {applied, no_op, dry_run, adds, soft_updates, list_view_plan} : "
             "no_op=true si le workspace avait déjà la version courante du template ; "
             "list_view_plan liste chaque bloc × vue avec plan (deposit, unchanged, "
@@ -669,6 +675,7 @@ _TOOLS: list[Tool] = [
                     "default": False,
                 },
                 "list_view_decisions": DECISIONS_JSON_SCHEMA,
+                "require_list_view_decisions": REQUIRE_DECISIONS_JSON_SCHEMA,
             },
             "required": ["workspace_slug", "template_slug"],
         },
@@ -2419,11 +2426,16 @@ async def _import_template(pool: asyncpg.Pool, args: dict[str, object]) -> list[
         run_import,
     )
     from docflow.templates.list_view_plan import ListViewDecisionError
-    from docflow.templates.list_view_schemas import DECISIONS_ADAPTER, plan_json
+    from docflow.templates.list_view_schemas import (
+        DECISIONS_ADAPTER,
+        decision_error_fields,
+        plan_json,
+    )
 
     ws_slug = str(args.get("workspace_slug", ""))
     template_slug = str(args.get("template_slug", ""))
     dry_run = as_bool(args.get("dry_run"), default=False)
+    require = as_bool(args.get("require_list_view_decisions"), default=False)
     try:
         decisions = DECISIONS_ADAPTER.validate_python(args.get("list_view_decisions") or {})
     except ValidationError as e:
@@ -2444,13 +2456,14 @@ async def _import_template(pool: asyncpg.Pool, args: dict[str, object]) -> list[
             dry_run=dry_run,
             views=bundle.views,
             list_view_decisions=decisions,
+            require_list_view_decisions=require,
         )
     except TemplateViewError as e:
         # AVANT `except ValueError` (dont elle hérite) : le template existe, c'est
         # une de ses vues qu'il faut corriger — pas un « introuvable ».
         return _text(errors.err(errors.INVALID, e, file=e.file, issues=e.issues))
-    except ListViewDecisionError as e:
-        return _text(errors.err(errors.INVALID, e, issues=e.issues))
+    except ListViewDecisionError as e:  # même contrat que le corps 422 du REST
+        return _text(errors.err(errors.INVALID, e, **decision_error_fields(e)))
     except (VersionConflictError, ConcurrentImportError) as e:
         return _text(errors.err(errors.CONFLICT, e))
     except ImportConflictError as e:

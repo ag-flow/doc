@@ -77,6 +77,13 @@ async def install_with_blocks(pool: asyncpg.Pool, lib: pathlib.Path) -> None:
     await raw_block(pool, "docs", "section")
 
 
+async def install_then_delete(pool: asyncpg.Pool, lib: pathlib.Path) -> None:
+    """v2 déposée dans `epics` et `docs` ; puis quelqu'un supprime la vue de `epics`."""
+    await install_with_blocks(pool, lib)
+    await import_bundle(pool, variant(lib, version=2))
+    await delete_doc(pool, (await views_in(pool, "epics"))[0]["id"])
+
+
 def plan_of(report: ImportReport) -> dict[tuple[str, str], tuple[str, str]]:
     return {(i.block, i.view): (i.plan, i.action) for i in report.list_view_plan}
 

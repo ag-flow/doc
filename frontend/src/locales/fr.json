@@ -156,6 +156,8 @@
     "viewPlan": {
       "title": "Vues de liste de « {{template}} »",
       "intro": "Des vues déposées par ce template ont changé depuis leur dépôt. Répondez vue par vue : rien n'est importé tant qu'une question reste sans réponse.",
+      "introNone": "Plus aucune question ne se pose. Vérifiez ce qui sera fait ci-dessous, puis relancez l'import.",
+      "changed": "La situation a changé depuis l'analyse : vérifiez les questions. Les réponses qui s'appliquent encore sont conservées ; rien n'a été importé.",
       "question": "Bloc « {{block}} » — vue « {{view}} »",
       "locallyModified": "Modifiée dans le bloc depuis son dépôt.",
       "templateChanged": "Changée dans le template depuis son dépôt.",

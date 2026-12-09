@@ -18,6 +18,10 @@ interface Props {
   template: string
   /** Plan du dry_run : questions ET lignes d'information. */
   plan: ListViewPlanItem[]
+  /** Réponses de départ — reprises d'une analyse périmée, jamais un défaut serveur. */
+  initialAnswers?: ListViewDecisions
+  /** La situation a changé depuis l'analyse précédente : le dire. */
+  changed?: boolean
   pending: boolean
   error: string | null
   onConfirm: (decisions: ListViewDecisions) => void
@@ -32,12 +36,16 @@ const keyOf = (item: ListViewPlanItem) => `${item.block}:${item.view}`
  *
  * Aucune réponse n'est présélectionnée — le `decision` du dry_run est le DÉFAUT
  * du serveur, pas un choix de l'utilisateur — et l'import reste bloqué tant
- * qu'une question n'a pas de réponse. Les réponses vivent ici, dans l'état du
- * composant qui les soumet, pas dans le parent : annuler les jette avec lui.
+ * qu'une question n'a pas de réponse. Seules les réponses que l'utilisateur a
+ * déjà données à la même question (`initialAnswers`, après une analyse périmée)
+ * repartent cochées. Les réponses vivent ici, dans l'état du composant qui les
+ * soumet, pas dans le parent : annuler les jette avec lui.
  */
-export function ListViewQuestionsDialog({ template, plan, pending, error, onConfirm, onCancel }: Props) {
+export function ListViewQuestionsDialog({
+  template, plan, initialAnswers = {}, changed = false, pending, error, onConfirm, onCancel,
+}: Props) {
   const { t } = useTranslation()
-  const [answers, setAnswers] = useState<ListViewDecisions>({})
+  const [answers, setAnswers] = useState<ListViewDecisions>(initialAnswers)
   const questions = questionsOf(plan)
   const decisions = buildDecisions(questions, answers)
   const missing = missingCount(questions, answers)
@@ -65,7 +73,12 @@ export function ListViewQuestionsDialog({ template, plan, pending, error, onConf
       onCancel={onCancel}
       message={
         <div className="max-h-[60vh] overflow-y-auto">
-          <p className="m-0">{t('tpl.viewPlan.intro')}</p>
+          {changed && (
+            <p className="m-0 mb-2 font-[600] text-accent-2-700" role="status" data-testid="lv-questions-changed">
+              {t('tpl.viewPlan.changed')}
+            </p>
+          )}
+          <p className="m-0">{t(questions.length > 0 ? 'tpl.viewPlan.intro' : 'tpl.viewPlan.introNone')}</p>
           {questions.map((q) => (
             // Filet sur l'enveloppe, pas sur le fieldset : la légende viendrait s'y encastrer.
             <div key={keyOf(q)} className="mt-3 border-t border-[var(--color-divider)] pt-3">

@@ -537,8 +537,12 @@ export function TypesAdmin() {
 
       {importFlow.pending && (
         <ListViewQuestionsDialog
+          // Nouveau plan (situation changée) : le dialogue repart des réponses reprises.
+          key={importFlow.pending.revision}
           template={importFlow.pending.template}
           plan={importFlow.pending.plan}
+          initialAnswers={importFlow.pending.answers}
+          changed={importFlow.pending.changed}
           pending={importFlow.busy}
           error={importFlow.error}
           onConfirm={importFlow.confirm}

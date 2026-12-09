@@ -3,6 +3,8 @@
 Entrée : `list_view_decisions` = {slug de bloc: {slug de vue: décision}}, décision
 parmi `overwrite` | `keep` (vue différente) et `restore` | `skip` (vue supprimée).
 Sortie : `list_view_plan`, une ligne par bloc × vue (cf. `ListViewPlanItemOut`).
+Drapeau `require_list_view_decisions` : aucun défaut ne répond à la place de
+l'appelant (cf. `REQUIRE_DECISIONS_DESCRIPTION`).
 Les deux surfaces partagent ce module : un seul contrat, pas deux à tenir alignés.
 """
 
@@ -19,6 +21,7 @@ from docflow.templates.list_view_plan import (
     ListViewDecision,
     ListViewDecisionError,
     ListViewDecisions,
+    ListViewDecisionsRequiredError,
     PlanItem,
     PlanKind,
 )
@@ -42,6 +45,24 @@ DECISIONS_JSON_SCHEMA: dict[str, Any] = {
             "enum": ["overwrite", "keep", "restore", "skip"],
         },
     },
+}
+
+#: Drapeau d'entrée `require_list_view_decisions` — description du champ REST et de
+#: la propriété MCP : la même phrase, pour que les deux surfaces disent la même chose.
+REQUIRE_DECISIONS_DESCRIPTION = (
+    "Exige une réponse explicite à chaque question du plan (ask_overwrite, ask_restore) :"
+    " aucun défaut ne répond à la place de l'appelant. Une question sans réponse, ou une"
+    " réponse qui ne s'applique plus (la situation a changé depuis le dry_run), refuse"
+    " l'import en 422 / invalid, sans rien écrire ; le refus porte message, issues,"
+    " unanswered [{block, view, plan}] et list_view_plan (le plan courant, pour reposer"
+    " les questions). Sans effet en dry_run. Défaut false : défauts keep / restore."
+)
+
+#: Schéma JSON du drapeau, pour la déclaration de l'outil MCP.
+REQUIRE_DECISIONS_JSON_SCHEMA: dict[str, Any] = {
+    "type": "boolean",
+    "default": False,
+    "description": REQUIRE_DECISIONS_DESCRIPTION,
 }
 
 
@@ -92,5 +113,20 @@ def view_error_detail(exc: TemplateViewError) -> dict[str, Any]:
     return {"message": str(exc), "file": exc.file, "issues": exc.issues}
 
 
+def decision_error_fields(exc: ListViewDecisionError) -> dict[str, Any]:
+    """Ce qu'un refus de décisions porte en plus de son message (`error_detail` MCP).
+
+    `issues` toujours ; sous `require_list_view_decisions`, aussi les questions sans
+    réponse (`unanswered`) et le plan courant (`list_view_plan`, rien d'appliqué)."""
+    fields: dict[str, Any] = {"issues": exc.issues}
+    if isinstance(exc, ListViewDecisionsRequiredError):
+        fields["unanswered"] = [
+            {"block": i.block, "view": i.view, "plan": i.plan} for i in exc.unanswered
+        ]
+        fields["list_view_plan"] = plan_json(exc.plan)
+    return fields
+
+
 def decision_error_detail(exc: ListViewDecisionError) -> dict[str, Any]:
-    return {"message": "décisions de vues refusées", "issues": exc.issues}
+    """Corps d'un refus 422 de décisions : `{message, issues}`, enrichi sous exigence."""
+    return {"message": exc.summary, **decision_error_fields(exc)}

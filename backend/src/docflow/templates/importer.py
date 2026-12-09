@@ -415,10 +415,13 @@ async def run_import(
     dry_run: bool = False,
     views: Mapping[str, TemplateView] | None = None,
     list_view_decisions: ListViewDecisions | None = None,
+    require_list_view_decisions: bool = False,
 ) -> ImportReport:
     """Importe un template. `views` : ses vues de liste (cf. `bundle.load_bundle`),
     obligatoires dès qu'il en cite ; `list_view_decisions` : les réponses données,
-    vue par vue (défaut : garder une vue différente, remettre une vue supprimée)."""
+    vue par vue (défaut : garder une vue différente, remettre une vue supprimée) ;
+    `require_list_view_decisions` : pas de défaut, une question sans réponse refuse
+    l'import (`ListViewDecisionsRequiredError`)."""
     resolved = resolve(template)
 
     async with pool.acquire() as conn:
@@ -442,6 +445,7 @@ async def run_import(
                 dry_run=dry_run,
                 views=views,
                 list_view_decisions=list_view_decisions,
+                require_list_view_decisions=require_list_view_decisions,
             )
 
     if report.no_op:
@@ -479,13 +483,15 @@ async def _run_import_tx(
     dry_run: bool,
     views: Mapping[str, TemplateView] | None = None,
     list_view_decisions: ListViewDecisions | None = None,
+    require_list_view_decisions: bool = False,
 ) -> ImportReport:
     # Une vue citée sans son contenu refuse le template avant toute lecture.
     require_views(template, views or {})
 
     async def _views_plan() -> list[PlanItem]:
         # Vues de liste (T5) : après l'écriture des types, dans cette transaction.
-        # Une vue invalide lève et annule l'import entier, types compris.
+        # Une vue invalide, ou une question sans la réponse exigée, lève et annule
+        # l'import entier, types compris.
         try:
             return await import_template_views(
                 conn,
@@ -495,6 +501,7 @@ async def _run_import_tx(
                 views or {},
                 list_view_decisions or {},
                 dry_run=dry_run,
+                require_decisions=require_list_view_decisions,
             )
         except asyncpg.UniqueViolationError as e:
             raise ConcurrentImportError(

@@ -1,9 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor, fireEvent, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { screen, waitFor, fireEvent, within } from '@testing-library/react'
 import '../lib/i18n'
-import type { ListViewPlanItem, TemplateImportResult } from '../lib/listViewPlan'
 
 vi.mock('../lib/api', async () => {
   const actual = await vi.importActual<typeof import('../lib/api')>('../lib/api')
@@ -11,77 +8,13 @@ vi.mock('../lib/api', async () => {
 })
 
 import { api, ApiError } from '../lib/api'
-import { TypesAdmin } from '../pages/TypesAdmin'
+import {
+  IMPORT_URL, PLAN_WITH_QUESTIONS, line, mockImport, mockInstalledWorkspace, reapply, renderPage, result,
+} from './templateImportHarness'
 
-const IMPORT_URL = '/workspaces/my-ws/templates/import'
-
-/** Ligne de plan telle que la sérialise le serveur (toutes les clés présentes). */
-function line(over: Partial<ListViewPlanItem> & Pick<ListViewPlanItem, 'block' | 'view' | 'plan'>): ListViewPlanItem {
-  return {
-    action: 'none', decision: null, document_id: null, document_slug: null,
-    locally_modified: null, template_changed: null, ...over,
-  }
-}
-
-function result(plan: ListViewPlanItem[], over: Partial<TemplateImportResult> = {}): TemplateImportResult {
-  return { applied: false, no_op: true, adds: 0, soft_updates: 0, list_view_plan: plan, ...over }
-}
-
-/** Dry_run d'un rejeu : la vue « backlog » a été modifiée dans le bloc, « bugs »
- *  y a été supprimée. Le serveur annonce ses DÉFAUTS (keep / restore) : ce ne
- *  sont pas des réponses de l'utilisateur. */
-const PLAN_WITH_QUESTIONS = [
-  line({ block: 'epics', view: 'backlog', plan: 'ask_overwrite', action: 'kept', decision: 'keep',
-    document_id: '6f1c2f9e-4f7b-4d8e-9a51-1f0c6c0b8a11', locally_modified: true, template_changed: false }),
-  line({ block: 'epics', view: 'bugs', plan: 'ask_restore', action: 'restored', decision: 'restore' }),
-  line({ block: 'roadmap', view: 'backlog', plan: 'skipped_manual' }),
-  line({ block: 'docs', view: 'documentation', plan: 'unchanged',
-    document_id: '0b7e3c55-8d0f-4a51-b3c2-7f9e2d1a4c66' }),
-]
-
-/** Workspace où `agile-basic` v6 est installé, à jour : « Réappliquer » s'offre. */
-function mockInstalledWorkspace() {
-  vi.mocked(api.get).mockImplementation((url: string) => {
-    if (url === '/templates') {
-      return Promise.resolve([{
-        template: 'agile-basic', label: 'Projet agile', version: 6, path: 'agile-basic.yaml',
-        concrete_types: 2, type_slugs: ['epic', 'feature'], blocks_count: 2,
-        list_views: ['backlog', 'bugs'],
-      }])
-    }
-    if (url === '/workspaces/my-ws/templates') {
-      return Promise.resolve([{ template: 'agile-basic', version: 6, imported_at: '2026-12-09T08:00:00Z' }])
-    }
-    return Promise.resolve([
-      { slug: 'epic', label: 'Epic', parent_slug: null, id: '1', source_template: 'agile-basic', properties: [] },
-    ])
-  })
-}
-
-/** Réponses du serveur : le dry_run rend `dryPlan`, l'import réel `applied`. */
-function mockImport(dryPlan: ListViewPlanItem[], applied: TemplateImportResult) {
-  vi.mocked(api.post).mockImplementation((_url: string, body: unknown) =>
-    Promise.resolve((body as { dry_run?: boolean }).dry_run ? result(dryPlan) : applied),
-  )
-}
-
-function renderPage() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
-    <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={['/ws/my-ws/types']}>
-        <Routes>
-          <Route path="/ws/:wsSlug/types" element={<TypesAdmin />} />
-        </Routes>
-      </MemoryRouter>
-    </QueryClientProvider>,
-  )
-}
-
-async function reapply() {
-  fireEvent.click(await screen.findByTestId('tpl-reapply-agile-basic'))
-  return screen.findByTestId('lv-questions-dialog')
-}
+/** L'import réel part toujours avec ce drapeau : aucun défaut serveur ne répond
+ *  à la place de l'utilisateur (le dry_run, lui, n'en a pas besoin). */
+const STRICT = { require_list_view_decisions: true }
 
 describe('TypesAdmin — import avec questions vue par vue', () => {
   beforeEach(() => {
@@ -129,6 +62,7 @@ describe('TypesAdmin — import avec questions vue par vue', () => {
     expect(api.post).toHaveBeenLastCalledWith(IMPORT_URL, {
       template: 'agile-basic',
       list_view_decisions: { epics: { backlog: 'keep', bugs: 'skip' } },
+      ...STRICT,
     })
     expect(await screen.findByTestId('import-feedback-success')).toHaveTextContent('1 gardée, 1 non remise')
     expect(screen.queryByTestId('lv-questions-dialog')).not.toBeInTheDocument()
@@ -148,6 +82,7 @@ describe('TypesAdmin — import avec questions vue par vue', () => {
     await waitFor(() => expect(api.post).toHaveBeenLastCalledWith(IMPORT_URL, {
       template: 'agile-basic',
       list_view_decisions: { epics: { backlog: 'overwrite', bugs: 'restore' } },
+      ...STRICT,
     }))
     expect(await screen.findByTestId('import-feedback-success')).toHaveTextContent('1 écrasée, 1 remise')
   })
@@ -182,7 +117,9 @@ describe('TypesAdmin — import avec questions vue par vue', () => {
     const feedback = await screen.findByTestId('import-feedback-success')
     expect(screen.queryByTestId('lv-questions-dialog')).not.toBeInTheDocument()
     expect(api.post).toHaveBeenCalledTimes(2)
-    expect(api.post).toHaveBeenLastCalledWith(IMPORT_URL, { template: 'agile-basic', list_view_decisions: {} })
+    expect(api.post).toHaveBeenLastCalledWith(IMPORT_URL, {
+      template: 'agile-basic', list_view_decisions: {}, ...STRICT,
+    })
     expect(feedback).toHaveTextContent('1 déposée')
     expect(feedback).toHaveTextContent('Vue faite main laissée intacte : bloc « roadmap », vue « bugs ».')
   })
@@ -202,14 +139,14 @@ describe('TypesAdmin — import avec questions vue par vue', () => {
     expect(feedback).not.toHaveTextContent('[object Object]')
   })
 
-  it('des décisions refusées (422) s\'affichent dans le dialogue, qui reste ouvert', async () => {
+  it('un autre refus de l\'import réel s\'affiche dans le dialogue, qui reste ouvert avec les réponses', async () => {
+    // `detail` chaîne : le client en fait aussi le message de l'erreur (cf. `ensureOk`).
+    const concurrent = "import concurrent du template 'agile-basic' sur le workspace 'my-ws' :"
+      + " vues déjà déposées, rejouer l'import"
     vi.mocked(api.post).mockImplementation((_url: string, body: unknown) =>
       (body as { dry_run?: boolean }).dry_run
         ? Promise.resolve(result(PLAN_WITH_QUESTIONS))
-        : Promise.reject(new ApiError(422, {
-          message: 'décisions de vues refusées',
-          issues: ["bloc 'epics', vue 'bugs' : unchanged, aucune réponse attendue"],
-        }, 'décisions de vues refusées')),
+        : Promise.reject(new ApiError(409, concurrent, concurrent)),
     )
     renderPage()
     await reapply()
@@ -217,10 +154,12 @@ describe('TypesAdmin — import avec questions vue par vue', () => {
     fireEvent.click(screen.getByTestId('lv-answer-epics:bugs:restore'))
     fireEvent.click(screen.getByTestId('lv-questions-confirm'))
 
-    expect(await screen.findByTestId('lv-questions-dialog-error'))
-      .toHaveTextContent("• bloc 'epics', vue 'bugs' : unchanged, aucune réponse attendue")
-    expect(screen.getByTestId('lv-questions-dialog')).toBeInTheDocument()
+    expect(await screen.findByTestId('lv-questions-dialog-error')).toHaveTextContent('rejouer l\'import')
+    expect(screen.getByTestId('lv-answer-epics:backlog:keep')).toBeChecked()
+    expect(screen.getByTestId('lv-answer-epics:bugs:restore')).toBeChecked()
     expect(screen.queryByTestId('import-feedback-error')).not.toBeInTheDocument()
+    // Pas une situation changée : aucun nouveau dry_run.
+    expect(api.post).toHaveBeenCalledTimes(2)
   })
 })
 
