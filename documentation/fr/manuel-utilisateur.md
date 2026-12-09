@@ -151,6 +151,25 @@ Ouvrir un bloc, cliquer sur **« + Document »**. Le document est créé avec le
 
 Un bloc peut être exposé en lecture seule sans authentification. Activer **« Exposé publiquement »** sur le bloc pour obtenir une URL d'accès public.
 
+### Vues de liste
+
+Une vue de liste affiche le bloc autrement que la table par défaut : seulement certains types, sur plusieurs niveaux, avec les colonnes de votre choix. Par exemple les features avec, sous chacune, ses tâches et leur statut.
+
+Au-dessus de la table, la ligne **Vues de liste** :
+
+- cliquer une vue l'affiche à la place de la table ; **Vue par défaut** revient à la table habituelle ;
+- **Modifier la vue** ouvre la vue pour la réécrire ;
+- **+ Nouvelle vue de liste** crée une vue et l'ouvre.
+
+Dans une vue :
+
+- cliquer un en-tête trie : croissant, puis décroissant, puis retour au tri par titre. Les objets sans valeur restent en bas. Les enfants restent sous leur parent ;
+- le triangle devant un titre replie ou déplie ses enfants (tout est déplié à l'ouverture) ;
+- une valeur se modifie en cliquant dessus, comme dans la table par défaut ;
+- **Charger plus** affiche la suite.
+
+L'adresse de la page contient la vue choisie : vous pouvez la partager. Si une vue cite un type ou une propriété qui n'existe plus, elle ne s'affiche pas : un message dit quoi corriger, avec deux boutons, **Revenir à la vue par défaut** et **Modifier la vue**.
+
 ---
 
 ## 6. Templates

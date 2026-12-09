@@ -667,6 +667,41 @@ export interface ListViewOut {
   updated_at: string
 }
 
+/** Colonne d'une vue : une par SLUG de propriété, même déclarée par plusieurs types. */
+export interface ListViewColumn {
+  slug: string
+  label: string
+}
+
+/** Objet affiché par une vue, avec ses enfants du niveau suivant (déjà triés). */
+export interface ListViewItem {
+  id: string
+  title: string
+  functional_type_slug: string | null
+  type: string
+  updated_at: string | null
+  updated_by: string | null
+  properties: PropertyValueBrief[]
+  children: ListViewItem[]
+}
+
+export type ListViewSortDir = 'asc' | 'desc'
+
+/** Une page d'une vue : niveau 1 paginé, niveaux suivants complets. */
+export interface ListViewRows {
+  view_id: string
+  name: string
+  columns: ListViewColumn[]
+  /** `title` ou le slug d'une colonne de la vue. */
+  sort: string
+  dir: ListViewSortDir
+  page: number
+  page_size: number
+  total: number
+  has_next: boolean
+  items: ListViewItem[]
+}
+
 export const listViewsApi = {
   /** Vues de liste d'un bloc (jamais ses objets). */
   list: (ws: string, block: string) =>
@@ -674,6 +709,23 @@ export const listViewsApi = {
   /** Crée une vue (corps YAML de grammaire list-view). */
   create: (ws: string, block: string, body: { title: string; slug?: string; content: string }) =>
     api.post<ListViewOut>(`/workspaces/${ws}/blocks/${block}/list-views`, body),
+  /** Une page de la vue, triée par le serveur (jamais côté client). */
+  rows: (
+    ws: string,
+    block: string,
+    viewId: string,
+    q: { page: number; pageSize: number; sort: string; dir: ListViewSortDir },
+  ) => {
+    const params = new URLSearchParams({
+      page: String(q.page),
+      page_size: String(q.pageSize),
+      sort: q.sort,
+      dir: q.dir,
+    })
+    return api.get<ListViewRows>(
+      `/workspaces/${ws}/blocks/${block}/list-views/${encodeURIComponent(viewId)}/rows?${params}`,
+    )
+  },
 }
 
 // ── Artefacts (images des documents) ────────────────────────────────────────

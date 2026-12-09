@@ -7,7 +7,7 @@ import type { BlockQueryBody, FilterClause, QueryOperator, SortKey } from './api
  * Forme compacte et lisible dans la barre d'adresse :
  *   ?sort=statut:asc,titre:desc
  *   &f=statut:in:en_cours|fait&f=poids:between:3|8
- *   &page=2&vue=liste
+ *   &page=2&vue=liste&vl=<id d'une vue de liste>
  *
  * `:` sépare les parties d'une clause, `|` les valeurs multiples. Les deux sont
  * échappés dans les valeurs (`~c` / `~p`, `~` lui-même en `~t`) : un statut
@@ -52,6 +52,18 @@ export interface UrlState {
   spec: Pick<BlockQueryBody, 'filters' | 'sort' | 'page' | 'type_slugs' | 'content_types'>
   /** Vue arbre (défaut) ou liste plate, en mode navigation. */
   treeMode: boolean
+  /** Vue de liste affichée à la place de la table par défaut (`vl`) ; null : aucune. */
+  listView: string | null
+}
+
+// Une vue de liste se désigne par l'id de son document. L'id finit dans un chemin
+// d'API : une valeur qui n'en a pas la forme est écartée, comme tout paramètre
+// illisible.
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** Vrai si `value` a la forme d'un id de document (UUID). */
+export function isDocumentId(value: string | null | undefined): value is string {
+  return typeof value === 'string' && UUID_RE.test(value)
 }
 
 /** Params d'URL → état. Tout paramètre illisible est ignoré : une URL tronquée
@@ -86,6 +98,7 @@ export function readUrlState(params: URLSearchParams): UrlState {
       content_types: contentTypes.length > 0 ? contentTypes : null,
     },
     treeMode: params.get('vue') !== 'liste',
+    listView: isDocumentId(params.get('vl')) ? params.get('vl') : null,
   }
 }
 
@@ -105,5 +118,6 @@ export function writeUrlState(state: UrlState): URLSearchParams {
   }
   if (state.spec.page > 1) params.set('page', String(state.spec.page))
   if (!state.treeMode) params.set('vue', 'liste')
+  if (state.listView) params.set('vl', state.listView)
   return params
 }

@@ -69,6 +69,23 @@ describe('formatApiError', () => {
     ].join('\n'))
   })
 
+  it('vue de liste invalide : chaque problème objet rendu « chemin : message »', () => {
+    const text = formatApiError(apiError(422, {
+      code: 'list_view_invalid',
+      message: 'vue de liste invalide (2 erreur(s))',
+      issues: [
+        { path: 'columns.tache', code: 'unknown_property', message: "propriété inconnue : 'estimation'" },
+        { code: 'x', message: 'sans chemin' },
+        { path: 'levels', code: 'y' },
+      ],
+    }), t)
+    expect(text).toBe([
+      'vue de liste invalide (2 erreur(s))',
+      "• columns.tache : propriété inconnue : 'estimation'",
+      '• sans chemin',
+    ].join('\n'))
+  })
+
   it('vue invalide : le fichier à corriger est nommé', () => {
     const text = formatApiError(apiError(422, {
       message: "vue 'backlog' citée par list_views mais absente : agile-basic.views/backlog.yaml",

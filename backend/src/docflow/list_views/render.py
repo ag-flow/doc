@@ -158,7 +158,8 @@ async def render_view(
 ) -> ListViewRows:
     """Une page de la vue `view_id` du bloc. 404 si la vue n'est pas de ce bloc,
     422 si elle ne correspond plus au workspace ou si le tri n'est pas une colonne."""
-    async with pool.acquire() as conn:
+    # Un seul instantané : le total et la page doivent décrire le même état.
+    async with pool.acquire() as conn, conn.transaction(isolation="repeatable_read", readonly=True):
         wk = await require_workspace(conn, ws_slug)
         block_id = await _resolve_block(conn, wk, block_slug)
         view = await _load_view(conn, ws_slug, block_id, view_id)

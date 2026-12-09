@@ -216,6 +216,31 @@ GET  /api/workspaces/{ws}/blocks/{bloc}/documents      ← docs du bloc
 GET  /api/workspaces/{ws}/blocks/{bloc}/values         ← valeurs batch de tous les docs
 ```
 
+### Vues de liste
+
+Une **vue de liste** montre les objets d'un bloc autrement que la table par défaut : quels types, sur combien de niveaux, avec quelles colonnes. C'est un document du bloc (type de contenu `list-view`, grammaire décrite au § 15), invisible des listes et comptages d'objets. Distincte des vues sauvegardées (§ 10).
+
+Sur la page du bloc, le sélecteur **Vues de liste** affiche une vue à la place de la table par défaut ; **Vue par défaut** y revient ; **Modifier la vue** ouvre son document. La vue choisie est dans l'URL (`?vl=<id>`) : elle se partage et survit au rechargement.
+
+Ce que montre une vue :
+
+- **Niveau 1** : les objets des types cités, où qu'ils soient dans le bloc. Sans `in` : tout le bloc à plat si la vue n'a qu'un niveau, ses racines si elle en a plusieurs.
+- **Niveaux suivants** : sous chaque objet, ses descendants **les plus proches** des types cités (sans `in` : ses enfants directs). Les objets intermédiaires sont traversés sans être montrés ; la descente s'arrête au premier objet retenu. Un objet sans enfant reste affiché.
+- **Colonnes** : celles des types que la vue peut montrer, dans l'ordre de déclaration. Deux colonnes de même slug n'en font qu'une, au libellé du premier type qui la déclare. Une cellule reste vide pour un type qui ne porte pas la propriété. Les valeurs s'éditent en place.
+- **Tri** : par le serveur, jamais sur la seule page chargée. Par titre (défaut, croissant) ou par une colonne de la vue ; les valeurs autorisées dans leur ordre, les nombres et les dates comme tels ; sans valeur en dernier, dans les deux sens. Le tri s'applique à chaque niveau, à l'intérieur de chaque parent : un enfant ne sort jamais de son parent.
+- **Pagination** : le niveau 1 par pages (« Charger plus ») ; les niveaux suivants arrivent complets.
+
+La vue est revalidée à chaque affichage. Si un type ou une propriété cité a été supprimé depuis, elle répond 422 `{code: list_view_invalid, message, issues}` ; l'écran dit quoi corriger et propose de revenir à la vue par défaut.
+
+```
+GET  /api/workspaces/{ws}/blocks/{bloc}/list-views             ← vues du bloc
+POST /api/workspaces/{ws}/blocks/{bloc}/list-views             ← créer une vue
+GET  /api/workspaces/{ws}/blocks/{bloc}/list-views/{id}/rows   ← une page de la vue
+       ?page=1&page_size=50 (≤ 100)&sort=title|<colonne>&dir=asc|desc
+```
+
+`/rows` : 404 si la vue n'est pas une vue de ce bloc, 422 si le tri n'est ni `title` ni une colonne de la vue. Droits de lecture du bloc.
+
 ---
 
 ## 8. Liens et références

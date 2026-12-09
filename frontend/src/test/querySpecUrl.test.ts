@@ -19,6 +19,7 @@ describe('querySpecUrl', () => {
         content_types: null,
       },
       treeMode: false,
+      listView: null,
     }
     const params = writeUrlState(state)
     expect(params.get('sort')).toBe('statut:asc,title:desc')
@@ -34,6 +35,7 @@ describe('querySpecUrl', () => {
     const params = writeUrlState({
       spec: { filters: [], sort: [], page: 1, type_slugs: null, content_types: null },
       treeMode: true,
+      listView: null,
     })
     expect([...params.keys()]).toEqual([])
   })
@@ -44,6 +46,7 @@ describe('querySpecUrl', () => {
     const state = {
       spec: { filters: [], sort: [], page: 1, type_slugs: ['epic', 'feature'], content_types: null },
       treeMode: true,
+      listView: null,
     }
     const params = writeUrlState(state)
     expect(params.get('t')).toBe('epic|feature')
@@ -60,6 +63,7 @@ describe('querySpecUrl', () => {
         content_types: null,
       },
       treeMode: true,
+      listView: null,
     }
     const round = readUrlState(writeUrlState(state))
     expect(round.spec.filters[0]).toEqual({ prop: 'a:b', op: 'eq', value: 'x|y,z~w' })
@@ -74,6 +78,7 @@ describe('querySpecUrl', () => {
         content_types: ['model-layout', 'table-schema'],
       },
       treeMode: true,
+      listView: null,
     }
     const params = writeUrlState(state)
     expect(params.get('t')).toBe('epic')
@@ -86,6 +91,26 @@ describe('querySpecUrl', () => {
     expect(readUrlState(params)).toEqual({
       spec: { filters: [], sort: [], page: 1, type_slugs: null, content_types: null },
       treeMode: true,
+      listView: null,
     })
+  })
+
+  it('vue de liste : aller-retour de son id dans `vl`', () => {
+    const id = '0b7c4a52-6a43-4f2e-9d55-0c1d2b3a4f5e'
+    const state = {
+      spec: { filters: [], sort: [], page: 1, type_slugs: null, content_types: null },
+      treeMode: true,
+      listView: id,
+    }
+    const params = writeUrlState(state)
+    expect(params.get('vl')).toBe(id)
+    expect(readUrlState(params)).toEqual(state)
+  })
+
+  it('vue de liste : un id qui n’en a pas la forme est écarté', () => {
+    for (const raw of ['../admin', 'abc', '0b7c4a52-6a43-4f2e-9d55-0c1d2b3a4f5e/rows']) {
+      const params = new URLSearchParams({ vl: raw })
+      expect(readUrlState(params).listView).toBeNull()
+    }
   })
 })

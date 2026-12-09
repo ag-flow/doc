@@ -45,6 +45,7 @@ import { ReparentDialog } from '../components/ReparentDialog'
 import { AddDocumentDialog } from '../components/AddDocumentDialog'
 import { DeleteBlocDialog } from '../components/DeleteBlocDialog'
 import { ListViewsPanel } from '../components/blocks/ListViewsPanel'
+import { ListViewTable } from '../components/blocks/ListViewTable'
 import { HeaderFilterPopover, type FilterColumn } from '../components/HeaderFilterPopover'
 import { contentTypeLabelKey } from '../lib/contentSurfaces'
 import { InlinePropertyCell } from '../components/InlinePropertyCell'
@@ -231,6 +232,9 @@ export function BlockDocumentList() {
   const queryClient = useQueryClient()
 
   const [treeMode, setTreeMode] = useState(true)
+  // Vue de liste affichée à la place de la table par défaut (null : aucune).
+  // Dans l'URL (`vl`) : une vue se partage et survit au rechargement.
+  const [listView, setListView] = useState<string | null>(null)
   // Vide au départ ; peuplé par `computeDefaultExpanded` dès que l'arbre charge.
   const [expanded, setExpanded] = useState<ExpandedState>({})
   // Nœuds ayant déjà reçu leur état d'expansion par défaut, et bloc auquel ils
@@ -318,6 +322,7 @@ export function BlockDocumentList() {
     // source en navigateur, et la seule qui existe sous MemoryRouter (tests).
     const url = readUrlState(searchParams)
     setTreeMode(url.treeMode)
+    setListView(url.listView)
     const hasQuery =
       url.spec.filters.length > 0 ||
       (url.spec.type_slugs?.length ?? 0) > 0 ||
@@ -355,11 +360,12 @@ export function BlockDocumentList() {
         page: 1, // « Charger plus » : la page n'est plus dans l'URL (accumulation).
       },
       treeMode,
+      listView,
     })
     // Remplacement (et non push) : trier ne doit pas empiler des entrées
     // d'historique que le bouton « retour » devrait dépiler une par une.
     if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true })
-  }, [spec, mode, browseSort, treeMode, ws, block, searchParams, setSearchParams])
+  }, [spec, mode, browseSort, treeMode, listView, ws, block, searchParams, setSearchParams])
 
   // Clic d'entête en mode browse : cycle asc → desc → aucun, appliqué à l'arbre
   // (ne bascule pas en mode requête, contrairement à `toggleSort` du QuerySpec).
@@ -415,7 +421,8 @@ export function BlockDocumentList() {
     queryKey: ['block-tree', ws, block, pageSize, browseSortKey, browseSortDir],
     queryFn: ({ pageParam }) =>
       docsApi.getBlockTree(ws!, block!, pageParam as number, pageSize, browseSortKey, browseSortDir),
-    enabled: Boolean(ws && block) && mode === 'browse',
+    // Une vue de liste affichée remplace la table : inutile de la charger.
+    enabled: Boolean(ws && block) && mode === 'browse' && !listView,
     initialPageParam: 1,
     getNextPageParam: (last) => (last.has_next ? last.page + 1 : undefined),
     placeholderData: keepPreviousData,
@@ -527,7 +534,7 @@ export function BlockDocumentList() {
         page: pageParam as number,
         page_size: pageSize,
       }),
-    enabled: Boolean(ws && block) && mode === 'query',
+    enabled: Boolean(ws && block) && mode === 'query' && !listView,
     initialPageParam: 1,
     getNextPageParam: (last) => (last.has_next ? last.page + 1 : undefined),
     placeholderData: keepPreviousData,
@@ -646,6 +653,8 @@ export function BlockDocumentList() {
   const handleValueSaved = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: ['block-tree', ws, block] })
     void queryClient.invalidateQueries({ queryKey: ['block-query', ws, block] })
+    // Les vues de liste du bloc montrent les mêmes valeurs.
+    void queryClient.invalidateQueries({ queryKey: ['list-view-rows', ws, block] })
   }, [queryClient, ws, block])
 
   // Projection dérivée du sélecteur de colonnes : null si toutes les colonnes de
@@ -891,7 +900,9 @@ export function BlockDocumentList() {
   return (
     <div className="px-6 pt-11 pb-24" data-testid="block-document-list">
       <SectionHead kicker={ws ?? ''} title={blocLabel || t('documents.title')}>
-        {/* Dropdown visibilité colonnes */}
+        {/* Dropdown visibilité colonnes — propre à la table par défaut, comme la
+            bascule arbre/liste : une vue de liste porte ses propres colonnes. */}
+        {!listView && (
         <div className="relative">
           <Button
             variant="secondary"
@@ -922,8 +933,9 @@ export function BlockDocumentList() {
             </div>
           )}
         </div>
+        )}
 
-        {mode === 'browse' && (
+        {mode === 'browse' && !listView && (
           <Button
             variant="secondary"
             onClick={() => setTreeMode((v) => !v)}
@@ -950,7 +962,7 @@ export function BlockDocumentList() {
       </SectionHead>
 
       {/* Vues enregistrées : rappel d'un jeu tri + filtres, à côté du bloc. */}
-      {blocViews.length > 0 && (
+      {blocViews.length > 0 && !listView && (
         <div className="mb-4 flex flex-wrap items-center gap-2" data-testid="saved-views">
           <span className="text-[11px] uppercase tracking-[0.09em] text-ink/[0.5]">
             {t('views.saved')}
@@ -979,8 +991,22 @@ export function BlockDocumentList() {
         </div>
       )}
 
-      {ws && block && <ListViewsPanel ws={ws} block={block} />}
+      {ws && block && (
+        <ListViewsPanel ws={ws} block={block} selected={listView} onSelect={setListView} />
+      )}
 
+      {listView && ws && block ? (
+        // `key` : changer de vue repart de son tri par défaut, tout déplié.
+        <ListViewTable
+          key={listView}
+          ws={ws}
+          block={block}
+          viewId={listView}
+          types={types}
+          onReset={() => setListView(null)}
+        />
+      ) : (
+      <>
       <ActiveFilterBar
         spec={spec}
         labelOf={propLabelOf}
@@ -1202,6 +1228,8 @@ export function BlockDocumentList() {
       >
         Déposer ici pour placer à la racine du bloc — ou déposer une ligne sur une autre pour changer de parent.
       </div>
+      </>
+      )}
 
       {reparentDrop && ws && block && (
         <ReparentDialog

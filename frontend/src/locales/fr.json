@@ -758,6 +758,23 @@
     "conflict": "{{path}} : {{detail}}",
     "blocks": "Blocs concernés :"
   },
+  "listViews": {
+    "title": "Vues de liste",
+    "default": "Vue par défaut",
+    "new": "+ Nouvelle vue de liste",
+    "newTitle": "Nouvelle vue",
+    "edit": "Modifier la vue",
+    "backToDefault": "Revenir à la vue par défaut",
+    "unusable": "Cette vue ne peut pas s'afficher. Corrigez-la, ou revenez à la vue par défaut.",
+    "titleColumn": "Titre",
+    "typeColumn": "Type",
+    "count_one": "{{count}} objet",
+    "count_other": "{{count}} objets",
+    "empty": "Aucun objet ne correspond à cette vue.",
+    "loadMore": "Charger plus",
+    "expand": "Déplier",
+    "collapse": "Replier"
+  },
   "views": {
     "saveAs": "Enregistrer comme vue",
     "saved": "Vues",

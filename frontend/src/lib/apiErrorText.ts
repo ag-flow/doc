@@ -3,7 +3,8 @@
  *
  * Le `detail` d'un refus est une chaîne OU un objet : `{message, file, issues}`
  * (vue de template absente ou invalide), `{message, entry}` (entrée d'archive),
- * `{message, issues}` (décisions de vues refusées), `{message, conflicts}`
+ * `{message, issues}` (décisions de vues refusées ; vue de liste invalide, dont
+ * chaque problème est un objet `{path, message}`), `{message, conflicts}`
  * (conflits d'import), `{message, blocks}` (template utilisé). `ApiError.message`
  * n'en garde que le message : le reste — CE QU'IL FAUT CORRIGER — se perdait, ou
  * finissait en « [object Object] » chez qui affichait le détail brut.
@@ -41,6 +42,22 @@ function texts(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []
 }
 
+/** Problèmes de détail : du texte, ou des objets `{path?, message}` (vue de liste
+ *  invalide) rendus « chemin : message » — le chemin dit OÙ corriger. */
+function issuesOf(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return value
+    .map((issue) => {
+      if (typeof issue === 'string') return issue
+      if (!isRecord(issue)) return null
+      const message = textOrNull(issue.message)
+      if (message === null) return null
+      const path = textOrNull(issue.path)
+      return path ? `${path} : ${message}` : message
+    })
+    .filter((v): v is string => v !== null)
+}
+
 function conflictsOf(value: unknown): ApiErrorParts['conflicts'] {
   if (!Array.isArray(value)) return []
   return value
@@ -60,7 +77,7 @@ export function describeApiError(err: unknown, fallback: string): ApiErrorParts 
     message,
     file: textOrNull(body.file),
     entry: textOrNull(body.entry),
-    issues: texts(body.issues),
+    issues: issuesOf(body.issues),
     conflicts: conflictsOf(body.conflicts),
     blocks: texts(body.blocks),
   }
