@@ -1,23 +1,15 @@
-"""Garde-fous d'usage des templates (écran Templates, DoD).
-
-Sauté quand `templates/` n'est pas monté (sandbox) — même contrainte que
-test_template_import (voir LESSONS : monter le repo entier en conteneur).
-"""
+"""Garde-fous d'usage des templates (écran Templates, DoD)."""
 
 from __future__ import annotations
+
+import pathlib
 
 import asyncpg
 import pytest
 
-from docflow.templates.router import _TEMPLATES_DIR
-
-pytestmark = pytest.mark.skipif(
-    not _TEMPLATES_DIR.exists(), reason="templates/ absent (repo non monté en entier)"
-)
-
 
 async def test_delete_template_used_by_blocks_is_refused(
-    db_pool: asyncpg.Pool, test_workspace: dict
+    db_pool: asyncpg.Pool, test_workspace: dict, installed_template_fixtures: pathlib.Path
 ) -> None:
     """Un template dont les types portent des blocs ne se supprime pas ;
     le 409 liste les blocs concernés (workspace / label)."""
@@ -28,7 +20,7 @@ async def test_delete_template_used_by_blocks_is_refused(
     from docflow.templates.models import Template
     from docflow.templates.router import delete_template
 
-    tpl_file = sorted(_TEMPLATES_DIR.glob("*.yaml"))[0]
+    tpl_file = installed_template_fixtures / "agile-basic.yaml"
     tpl = Template.model_validate(yaml.safe_load(tpl_file.read_text()))
     await run_import(db_pool, "test-ws", tpl, dry_run=False)
 

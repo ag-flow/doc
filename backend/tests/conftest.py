@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import os
 import pathlib
+import shutil
 import uuid
 from collections.abc import AsyncIterator, Iterator
 
@@ -154,6 +155,31 @@ def template_fixtures_dir() -> pathlib.Path:
     v2, la version contre laquelle leurs assertions sont écrites.
     """
     return pathlib.Path(__file__).parent / "fixtures" / "templates"
+
+
+@pytest.fixture()
+def installed_template_fixtures(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    template_fixtures_dir: pathlib.Path,
+) -> pathlib.Path:
+    """Installe les templates figés comme templates de l'application ; cède leur dossier.
+
+    Le routeur REST, le catalogue partagé et le serveur MCP lisent chacun leur
+    propre constante pour ce dossier : on les redirige toutes les trois, sinon un
+    chemin qui traverse deux modules lirait un dossier vide. Les fichiers sont
+    copiés dans `tmp_path` parce que la suppression d'un template efface son
+    fichier : un test ne doit jamais pouvoir altérer les données versionnées.
+    """
+    import docflow.mcp.server as mcp_server
+    from docflow.templates import catalog, router
+
+    installed = tmp_path / "templates"
+    shutil.copytree(template_fixtures_dir, installed)
+    monkeypatch.setattr(router, "_TEMPLATES_DIR", installed)
+    monkeypatch.setattr(catalog, "TEMPLATES_DIR", installed)
+    monkeypatch.setattr(mcp_server, "_TEMPLATES_DIR", installed)
+    return installed
 
 
 @pytest.fixture()

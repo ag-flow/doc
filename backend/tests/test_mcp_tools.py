@@ -1276,14 +1276,14 @@ async def test_create_workspace_slug_duplique(
 # ---------------------------------------------------------------------------
 
 
-async def test_import_template_idempotent(db_pool: asyncpg.Pool, mcp_ws: dict[str, object]) -> None:
-    """Si aucun template installé, le test passe en no-op ; sinon vérifie l'idempotence."""
+async def test_import_template_idempotent(
+    db_pool: asyncpg.Pool, mcp_ws: dict[str, object], installed_template_fixtures: pathlib.Path
+) -> None:
+    """Le premier import s'applique, le second est un no-op."""
     configure(db_pool)
     templates_data = _json(await _list_templates())
-    if not templates_data:
-        pytest.skip("Aucun template installé sur ce serveur")
-
-    tpl_slug = templates_data[0]["template"]  # type: ignore[index]
+    tpl_slug = "agile-basic"
+    assert tpl_slug in {t["template"] for t in templates_data}  # type: ignore[attr-defined]
     ws = mcp_ws["ws_slug"]
 
     r1 = _json(await _import_template(db_pool, {"workspace_slug": ws, "template_slug": tpl_slug}))
@@ -1338,16 +1338,18 @@ async def test_create_block_type_inconnu(db_pool: asyncpg.Pool, mcp_ws: dict[str
     assert "error" in data  # type: ignore[operator]
 
 
-async def test_create_block_avec_template(db_pool: asyncpg.Pool, mcp_ws: dict[str, object]) -> None:
+async def test_create_block_avec_template(
+    db_pool: asyncpg.Pool, mcp_ws: dict[str, object], installed_template_fixtures: pathlib.Path
+) -> None:
     """create_block avec template_slug importe le template puis crée le bloc."""
     configure(db_pool)
     templates_data = _json(await _list_templates())
-    if not templates_data:
-        pytest.skip("Aucun template installé sur ce serveur")
-
-    tpl = templates_data[0]  # type: ignore[index]
-    tpl_slug = tpl["template"]
-    type_slug = tpl["type_slugs"][0]
+    tpl_slug = "agile-basic"
+    tpl = next(t for t in templates_data if t["template"] == tpl_slug)  # type: ignore[attr-defined]
+    # Type racine d'agile-basic que mcp_ws ne crée pas : le bloc ne peut reposer
+    # que sur le type apporté par l'import.
+    type_slug = "personne"
+    assert type_slug in tpl["type_slugs"]
 
     data = _json(
         await _create_block(
