@@ -58,7 +58,10 @@ describe('TypesAdmin', () => {
     vi.mocked(api.get).mockImplementation((url: string) => {
       if (url === '/templates') {
         return Promise.resolve([
-          { template: 'agile-project', label: 'Projet agile', version: 2, path: '', concrete_types: 0, type_slugs: [] },
+          {
+            template: 'agile-project', label: 'Projet agile', version: 2, path: '', concrete_types: 0,
+            type_slugs: [], blocks_count: 0, list_views: [],
+          },
         ])
       }
       return Promise.resolve([])
@@ -81,7 +84,10 @@ describe('TypesAdmin — retour d\'import hors du modal', () => {
     vi.mocked(api.get).mockImplementation((url: string) => {
       if (url === '/templates') {
         return Promise.resolve([
-          { template: 'agile-basic', label: 'Projet agile', version: 6, path: '', concrete_types: 0, type_slugs: [] },
+          {
+            template: 'agile-basic', label: 'Projet agile', version: 6, path: '', concrete_types: 0,
+            type_slugs: [], blocks_count: 0, list_views: [],
+          },
         ])
       }
       if (url.endsWith('/templates')) {
@@ -113,7 +119,7 @@ describe('TypesAdmin — retour d\'import hors du modal', () => {
   it('un succès est affiché de la même façon', async () => {
     mockWorkspaceEnRetard()
     vi.mocked(api.post).mockResolvedValue({
-      applied: true, no_op: false, adds: 3, soft_updates: 1,
+      applied: true, no_op: false, adds: 3, soft_updates: 1, list_view_plan: [],
     })
     renderWithProviders()
 

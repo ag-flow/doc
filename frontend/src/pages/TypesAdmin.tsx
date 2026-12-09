@@ -12,6 +12,9 @@ import { Field } from '../components/ui/field'
 import { SectionHead } from '../components/SectionHead'
 import { EmptyState, ErrorLine, TableSkeleton } from '../components/ui/states'
 import { TypePropertiesPanel } from '../components/TypePropertiesPanel'
+import { ListViewQuestionsDialog } from '../components/templates/ListViewQuestionsDialog'
+import { TemplateViewTags } from '../components/templates/TemplateViewTags'
+import { useTemplateImport } from '../hooks/useTemplateImport'
 
 interface TypeNode {
   type: FunctionalTypeRich
@@ -93,8 +96,6 @@ export function TypesAdmin() {
 
   const [showImport, setShowImport] = useState(false)
   const [selectedTemplate, setSelectedTemplate] = useState('')
-  const [importMsg, setImportMsg] = useState<string | null>(null)
-  const [importError, setImportError] = useState<string | null>(null)
   const [expandedType, setExpandedType] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
@@ -155,51 +156,9 @@ export function TypesAdmin() {
     onError: (err: Error) => setDeleteError(err.message),
   })
 
-  const importMutation = useMutation({
-    mutationFn: (template: string) =>
-      api.post<{ applied: boolean; no_op: boolean; adds: number; soft_updates: number }>(
-        `/workspaces/${ws}/templates/import`,
-        { template },
-      ),
-    onSuccess: (result) => {
-      void queryClient.invalidateQueries({ queryKey: ['types-rich', ws] })
-      if (result.no_op) {
-        setImportMsg(t('tpl.importNoOp'))
-      } else {
-        setImportMsg(t('tpl.importSuccess', { adds: result.adds, updates: result.soft_updates }))
-      }
-      setImportError(null)
-    },
-    onError: (err: Error) => setImportError(err.message),
-  })
-
-  // Mise à jour d'un template déjà importé : dry_run d'abord — un CONFLIT (422)
-  // bloque la mise à jour (la réconciliation est de toute façon additive :
-  // jamais de suppression de type/propriété, donc aucun orphelin).
-  const updateMutation = useMutation({
-    onMutate: () => {
-      setImportMsg(null)
-      setImportError(null)
-    },
-    mutationFn: async (template: string) => {
-      await api.post(`/workspaces/${ws}/templates/import`, { template, dry_run: true })
-      return api.post<{ applied: boolean; no_op: boolean; adds: number; soft_updates: number }>(
-        `/workspaces/${ws}/templates/import`,
-        { template },
-      )
-    },
-    onSuccess: (result) => {
-      void queryClient.invalidateQueries({ queryKey: ['types-rich', ws] })
-      void queryClient.invalidateQueries({ queryKey: ['ws-templates', ws] })
-      setImportMsg(
-        result.no_op
-          ? t('tpl.importNoOp')
-          : t('tpl.importSuccess', { adds: result.adds, updates: result.soft_updates }),
-      )
-      setImportError(null)
-    },
-    onError: (err: Error) => setImportError(err.message),
-  })
+  // Premier import, mise à jour et réapplication suivent le même parcours :
+  // dry_run, questions vue par vue s'il y en a, import réel.
+  const importFlow = useTemplateImport(ws!)
 
   // Une mise à jour est disponible si le template global est plus récent que la
   // version importée dans ce workspace.
@@ -210,6 +169,11 @@ export function TypesAdmin() {
     const glob = globalVersion.get(template)
     return imp != null && glob != null && glob > imp ? { imported: imp, latest: glob } : null
   }
+  // Réappliquer = rejouer l'import à la version installée, pour retrouver une vue
+  // de liste modifiée ou supprimée dans un bloc (le serveur le traite en no_op
+  // côté types, mais réconcilie les vues).
+  const canReapply = (template: string) =>
+    importedVersion.has(template) && importedVersion.get(template) === globalVersion.get(template)
 
   function handleCreate() {
     if (!newSlug || !newLabel) return
@@ -224,15 +188,17 @@ export function TypesAdmin() {
   function openImportModal() {
     setShowImport(true)
     setSelectedTemplate('')
-    setImportMsg(null)
-    setImportError(null)
+    importFlow.clearFeedback()
   }
 
   function closeImportModal() {
     setShowImport(false)
-    setImportMsg(null)
-    setImportError(null)
+    importFlow.clearFeedback()
   }
+
+  const importMsg = importFlow.message
+  // Questions ouvertes : l'erreur s'affiche dans leur dialogue, pas derrière.
+  const importError = importFlow.pending ? null : importFlow.error
 
   const nodes = groupTypeTree(types)
 
@@ -345,10 +311,7 @@ export function TypesAdmin() {
           <span className="whitespace-pre-line">{importError ?? importMsg}</span>
           <button
             type="button"
-            onClick={() => {
-              setImportError(null)
-              setImportMsg(null)
-            }}
+            onClick={importFlow.clearFeedback}
             aria-label={t('common.close')}
             className="ml-3 border-0 bg-transparent p-0 text-inherit underline"
           >
@@ -399,13 +362,24 @@ export function TypesAdmin() {
                               <button
                                 type="button"
                                 className="rounded border border-accent-700/40 px-1.5 py-0.5 text-[11px] font-medium hover:bg-accent-50 disabled:opacity-50"
-                                disabled={updateMutation.isPending}
+                                disabled={importFlow.busy}
                                 data-testid={`tpl-update-${group.template}`}
-                                onClick={() => updateMutation.mutate(group.template!)}
+                                onClick={() => importFlow.start(group.template!)}
                               >
                                 {t('types.templateUpdate')}
                               </button>
                             </span>
+                          ) : canReapply(group.template) ? (
+                            <button
+                              type="button"
+                              className="ml-2 rounded border border-ink/[0.2] px-1.5 py-0.5 text-[11px] font-medium text-ink/[0.6] hover:bg-ink/[0.04] disabled:opacity-50"
+                              disabled={importFlow.busy}
+                              title={t('tpl.reapplyHint')}
+                              data-testid={`tpl-reapply-${group.template}`}
+                              onClick={() => importFlow.start(group.template!)}
+                            >
+                              {t('tpl.reapply')}
+                            </button>
                           ) : null
                         })()}
                       </>
@@ -534,15 +508,24 @@ export function TypesAdmin() {
                 </option>
               ))}
             </select>
-            {importError && <p className="text-sm text-red-600" data-testid="import-tpl-error">{importError}</p>}
-            {importMsg && <p className="text-sm text-green-600" data-testid="import-tpl-success">{importMsg}</p>}
+            <TemplateViewTags
+              views={templates.find((tpl) => tpl.template === selectedTemplate)?.list_views ?? []}
+              label={t('tpl.listViewsLabel')}
+              testId="import-tpl-views"
+            />
+            {importError && (
+              <p className="whitespace-pre-line text-sm text-red-600" data-testid="import-tpl-error">{importError}</p>
+            )}
+            {importMsg && (
+              <p className="whitespace-pre-line text-sm text-green-600" data-testid="import-tpl-success">{importMsg}</p>
+            )}
             <div className="flex gap-2">
               <Button
-                disabled={!selectedTemplate || importMutation.isPending}
-                onClick={() => importMutation.mutate(selectedTemplate)}
+                disabled={!selectedTemplate || importFlow.busy}
+                onClick={() => importFlow.start(selectedTemplate)}
                 data-testid="confirm-import-tpl-btn"
               >
-                {importMutation.isPending ? t('common.loading') : t('tpl.importConfirm')}
+                {importFlow.busy ? t('common.loading') : t('tpl.importConfirm')}
               </Button>
               <Button variant="secondary" onClick={closeImportModal}>
                 {importMsg ? t('common.close') : t('common.cancel')}
@@ -550,6 +533,17 @@ export function TypesAdmin() {
             </div>
           </div>
         </div>
+      )}
+
+      {importFlow.pending && (
+        <ListViewQuestionsDialog
+          template={importFlow.pending.template}
+          plan={importFlow.pending.plan}
+          pending={importFlow.busy}
+          error={importFlow.error}
+          onConfirm={importFlow.confirm}
+          onCancel={importFlow.cancel}
+        />
       )}
     </div>
   )

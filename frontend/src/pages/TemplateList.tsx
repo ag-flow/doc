@@ -1,9 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { ArrowClockwise, DownloadSimple, Plus, PencilSimple, Trash, X } from '@phosphor-icons/react'
+import { ArrowClockwise, BracketsCurly, DownloadSimple, Plus, PencilSimple, Trash, X } from '@phosphor-icons/react'
 import { api, galleryApi, templatesApi } from '../lib/api'
 import type { GalleryPullDiff, GallerySourceOut, RemoteTemplateInfo, TemplateInfo } from '../lib/api'
+import { formatApiError } from '../lib/apiErrorText'
+import { TEMPLATE_UPLOAD_ACCEPT } from '../lib/templateFiles'
+import { useTemplateFiles } from '../hooks/useTemplateFiles'
+import { GalleryDiffSummary } from '../components/templates/GalleryDiffSummary'
+import { TemplateFilesNotice } from '../components/templates/TemplateFilesNotice'
+import { TemplateViewTags } from '../components/templates/TemplateViewTags'
 import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
 import { SectionHead } from '../components/SectionHead'
@@ -49,8 +55,7 @@ function InstalledSection() {
   const [deleteError, setDeleteError] = useState<string | null>(null)
 
   const uploadInputRef = useRef<HTMLInputElement>(null)
-  const [importing, setImporting] = useState(false)
-  const [importError, setImportError] = useState<string | null>(null)
+  const files = useTemplateFiles()
 
   const { data, isLoading, isError } = useQuery<TemplateInfo[]>({
     queryKey: ['templates'],
@@ -69,37 +74,7 @@ function InstalledSection() {
       setYamlContent(content)
     } catch (e) {
       if (editRequestRef.current !== requestId) return
-      setYamlLoadError((e as Error).message)
-    }
-  }
-
-  /** Télécharge l'export aplati (JSON) du template — appel authentifié puis
-   *  déclenchement du download côté navigateur. */
-  async function exportTemplate(slug: string) {
-    const blob = await templatesApi.exportBlob(slug)
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${slug}.json`
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    URL.revokeObjectURL(url)
-  }
-
-  /** Lit le fichier YAML choisi et l'installe comme nouveau template global. */
-  async function importFile(file: File) {
-    setImporting(true)
-    setImportError(null)
-    try {
-      const content = await file.text()
-      await templatesApi.create(content)
-      void qc.invalidateQueries({ queryKey: ['templates'] })
-    } catch (e) {
-      // 409 : slug déjà installé — 422 : YAML / héritage invalide.
-      setImportError((e as Error).message)
-    } finally {
-      setImporting(false)
+      setYamlLoadError(formatApiError(e, t))
     }
   }
 
@@ -121,7 +96,7 @@ function InstalledSection() {
       void qc.invalidateQueries({ queryKey: ['templates'] })
       closeEdit()
     } catch (e) {
-      setEditSaveError((e as Error).message)
+      setEditSaveError(formatApiError(e, t))
     } finally {
       setEditSaving(false)
     }
@@ -137,7 +112,7 @@ function InstalledSection() {
       setDeleteTarget(null)
     } catch (e) {
       // 409 : template utilisé — le détail liste les blocs concernés.
-      setDeleteError((e as Error).message)
+      setDeleteError(formatApiError(e, t))
     } finally {
       setDeleting(false)
     }
@@ -151,29 +126,29 @@ function InstalledSection() {
           <input
             ref={uploadInputRef}
             type="file"
-            accept=".yaml,.yml,text/yaml,application/x-yaml"
+            accept={TEMPLATE_UPLOAD_ACCEPT}
             className="hidden"
             data-testid="tpl-import-input"
             onChange={(e) => {
               const file = e.target.files?.[0]
-              if (file) void importFile(file)
+              if (file) void files.upload(file)
               e.target.value = '' // ré-import du même fichier possible
             }}
           />
           <Button
             size="sm"
             variant="secondary"
-            disabled={importing}
+            disabled={files.uploading}
             onClick={() => uploadInputRef.current?.click()}
             data-testid="tpl-import-btn"
           >
             <Plus size={13} weight="duotone" />
-            {importing ? t('tpl.importingFile') : t('tpl.importFile')}
+            {files.uploading ? t('tpl.importingFile') : t('tpl.importFile')}
           </Button>
         </>
       }
     >
-      {importError && <ErrorLine message={importError} testId="tpl-import-error" />}
+      <TemplateFilesNotice notice={files.notice} />
       {isLoading ? (
         <TableSkeleton rows={3} columns={4} testId="loading" />
       ) : isError ? (
@@ -187,6 +162,7 @@ function InstalledSection() {
               <th>{t('tpl.colTemplate')}</th>
               <th>{t('tpl.colVersion')}</th>
               <th>{t('tpl.colTypes')}</th>
+              <th>{t('tpl.colViews')}</th>
               <th>{t('tpl.colBlocks')}</th>
               <th />
             </tr>
@@ -210,15 +186,24 @@ function InstalledSection() {
                     ))}
                   </span>
                 </td>
+                <td className="max-w-[200px]">
+                  <TemplateViewTags views={tpl.list_views} testId={`tpl-views-${tpl.template}`} />
+                </td>
                 <td className="whitespace-nowrap text-ink/[0.55]" data-testid={`tpl-blocks-${tpl.template}`}>
                   {t('tpl.blocksCount', { count: tpl.blocks_count ?? 0 })}
                 </td>
                 <td className="whitespace-nowrap text-right">
+                  <Button variant="icon" size="sm" title={t('tpl.download')}
+                    aria-label={`${t('tpl.download')} ${tpl.template}`}
+                    onClick={() => void files.download(tpl)}
+                    data-testid={`download-btn-${tpl.template}`}>
+                    <DownloadSimple size={14} weight="duotone" />
+                  </Button>
                   <Button variant="icon" size="sm" title={t('tpl.export')}
                     aria-label={`${t('tpl.export')} ${tpl.template}`}
-                    onClick={() => void exportTemplate(tpl.template)}
+                    onClick={() => void files.exportJson(tpl.template)}
                     data-testid={`export-btn-${tpl.template}`}>
-                    <DownloadSimple size={14} weight="duotone" />
+                    <BracketsCurly size={14} weight="duotone" />
                   </Button>
                   <Button variant="icon" size="sm" title={t('common.edit')}
                     aria-label={`${t('common.edit')} ${tpl.template}`}
@@ -254,7 +239,7 @@ function InstalledSection() {
               </button>
             </div>
             <div className="min-h-0 flex-1">
-              {yamlLoadError && <p className="field-error m-0 mb-2">{yamlLoadError}</p>}
+              {yamlLoadError && <p className="field-error m-0 mb-2 whitespace-pre-line">{yamlLoadError}</p>}
               {yamlContent === null && !yamlLoadError && (
                 <p className="text-muted text-[13px]">{t('common.loading')}</p>
               )}
@@ -267,7 +252,7 @@ function InstalledSection() {
             </div>
             <div aria-live="polite" className="empty:hidden">
               {editSaveError && (
-                <p className="field-error m-0" data-testid="edit-error">{editSaveError}</p>
+                <p className="field-error m-0 whitespace-pre-line" data-testid="edit-error">{editSaveError}</p>
               )}
             </div>
             <div className="dialog-actions m-0 border-t border-[var(--color-divider)] pt-3">
@@ -330,7 +315,7 @@ function GalleryTemplates({ sourceUrl, onInstalled }: {
       const data = await galleryApi.list(sourceUrl)
       setItems(data)
     } catch (e) {
-      setLoadError((e as Error).message)
+      setLoadError(formatApiError(e, t))
       setItems([])
     } finally {
       setLoading(false)
@@ -358,7 +343,7 @@ function GalleryTemplates({ sourceUrl, onInstalled }: {
       )
       onInstalled()
     } catch (e) {
-      setPullMsg({ msg: (e as Error).message, ok: false })
+      setPullMsg({ msg: formatApiError(e, t), ok: false })
     } finally {
       setPulling(null)
     }
@@ -375,7 +360,7 @@ function GalleryTemplates({ sourceUrl, onInstalled }: {
     try {
       setUpdateDiff(await galleryApi.pullDiff(sourceUrl, tpl.template))
     } catch (e) {
-      setPullMsg({ msg: (e as Error).message, ok: false })
+      setPullMsg({ msg: formatApiError(e, t), ok: false })
     } finally {
       setPulling(null)
     }
@@ -397,7 +382,7 @@ function GalleryTemplates({ sourceUrl, onInstalled }: {
       <ErrorLine message={loadError} testId="gallery-load-error" />
       <div aria-live="polite" className="empty:hidden">
         {pullMsg && (
-          <p className={`mb-4 text-[13px] ${pullMsg.ok ? 'text-accent-700' : 'text-accent-2-700'}`}>
+          <p className={`mb-4 whitespace-pre-line text-[13px] ${pullMsg.ok ? 'text-accent-700' : 'text-accent-2-700'}`}>
             {pullMsg.msg}
           </p>
         )}
@@ -455,35 +440,7 @@ function GalleryTemplates({ sourceUrl, onInstalled }: {
           testId="update-diff-dialog"
           title={t('tpl.updateTitle', { template: updateDiff.template })}
           destructive={false}
-          message={
-            <>
-              <p className="m-0">
-                {t('tpl.updateVersion', {
-                  from: updateDiff.installed_version ?? '—',
-                  to: updateDiff.remote_version,
-                })}
-              </p>
-              {updateDiff.new_types.length > 0 && (
-                <p className="m-0 mt-2">
-                  {t('tpl.updateNewTypes')}{' '}
-                  <span className="[font-family:var(--font-mono)] text-[12px]">
-                    {updateDiff.new_types.join(', ')}
-                  </span>
-                </p>
-              )}
-              {updateDiff.new_properties.length > 0 && (
-                <p className="m-0 mt-2">
-                  {t('tpl.updateNewProps')}{' '}
-                  <span className="[font-family:var(--font-mono)] text-[12px]">
-                    {updateDiff.new_properties.join(', ')}
-                  </span>
-                </p>
-              )}
-              {updateDiff.new_types.length === 0 && updateDiff.new_properties.length === 0 && (
-                <p className="m-0 mt-2 text-ink/[0.6]">{t('tpl.updateNoChange')}</p>
-              )}
-            </>
-          }
+          message={<GalleryDiffSummary diff={updateDiff} />}
           confirmLabel={t('tpl.updateConfirm')}
           onConfirm={() => {
             const slug = updateDiff.template

@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import '../lib/i18n'
 import TemplateList, { normalizeSourceUrl } from '../pages/TemplateList'
-import { api, galleryApi, templatesApi } from '../lib/api'
+import { api, ApiError, galleryApi, templatesApi } from '../lib/api'
 
 vi.mock('../lib/api', async () => {
   const actual = await vi.importActual<typeof import('../lib/api')>('../lib/api')
@@ -32,6 +32,7 @@ const mockTemplates = [
     concrete_types: 4,
     type_slugs: ['epic', 'feature', 'story', 'atdd'],
     blocks_count: 3,
+    list_views: [],
   },
 ]
 
@@ -152,9 +153,11 @@ describe('TemplateList — DoD Broadsheet', () => {
   })
 
   it('supprimer un template utilisé : refus avec la liste des blocs', async () => {
-    vi.mocked(templatesApi.delete).mockRejectedValue(
-      new Error('template utilisé par 3 bloc(s) — ws-a / Backlog, ws-a / Specs, ws-b / Docs'),
-    )
+    // Corps réel du 409 : `{message, blocks}` — les blocs ne sont PAS dans le message.
+    vi.mocked(templatesApi.delete).mockRejectedValue(new ApiError(409, {
+      message: 'template utilisé par 3 bloc(s)',
+      blocks: ['ws-a / Backlog', 'ws-a / Specs', 'ws-b / Docs'],
+    }, 'template utilisé par 3 bloc(s)'))
     render(wrapper(<TemplateList />))
     fireEvent.click(await screen.findByTestId('delete-btn-agile-basic'))
     // L'impact (blocs utilisateurs) est annoncé AVANT le clic destructeur.
@@ -169,6 +172,7 @@ describe('TemplateList — DoD Broadsheet', () => {
     vi.mocked(galleryApi.pullDiff).mockResolvedValue({
       template: 'agile-basic', installed_version: 1, remote_version: 2,
       new_types: ['bug'], new_properties: ['epic.priorite'],
+      new_views: [], changed_views: [], removed_views: [],
     })
     vi.mocked(galleryApi.pull).mockResolvedValue({ ...mockTemplates[0], version: 2 })
     render(wrapper(<TemplateList />))
@@ -196,7 +200,7 @@ describe('TemplateList — DoD Broadsheet', () => {
     ])
     vi.mocked(galleryApi.pull).mockResolvedValue({
       template: 'kanban', label: 'Kanban', version: 1, path: 'kanban.yaml',
-      concrete_types: 1, type_slugs: ['carte'], blocks_count: 0,
+      concrete_types: 1, type_slugs: ['carte'], blocks_count: 0, list_views: [],
     })
     render(wrapper(<TemplateList />))
     fireEvent.click(await screen.findByTestId('gallery-install-kanban'))

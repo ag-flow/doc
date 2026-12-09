@@ -96,7 +96,11 @@ export function ConfirmDialog({
         </div>
 
         <div aria-live="polite" className="empty:hidden">
-          {error && <p className="field-error" data-testid={`${testId}-error`}>{error}</p>}
+          {/* pre-line : une erreur d'API mise en forme tient sur plusieurs lignes
+              (message, fichier, un problème par ligne). */}
+          {error && (
+            <p className="field-error whitespace-pre-line" data-testid={`${testId}-error`}>{error}</p>
+          )}
         </div>
 
         <div className="dialog-actions">

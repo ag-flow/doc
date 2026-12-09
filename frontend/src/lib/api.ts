@@ -78,18 +78,24 @@ function detailMessage(detail: unknown, fallback: string): string {
   return fallback
 }
 
-async function requestText(path: string, options: RequestInit = {}): Promise<string> {
-  const headers: Record<string, string> = {
-    ...(options.headers as Record<string, string>),
-  }
-  // credentials:'include' → le cookie de session HttpOnly accompagne la requête.
-  const res = await fetch(`${BASE_URL}${path}`, { ...options, headers, credentials: 'include' })
+/** Lève l'erreur d'une réponse en échec : 401 géré de façon centralisée, sinon
+ *  `ApiError` portant le statut et le `detail` brut (chaîne ou objet). */
+async function ensureOk(res: Response, path: string): Promise<void> {
   if (res.status === 401) handleUnauthorized(path, getToken() !== null)
   if (!res.ok) {
     const body = await res.json().catch(() => ({}))
     const detail = (body as { detail?: unknown }).detail ?? null
     throw new ApiError(res.status, detail, detailMessage(detail, res.statusText))
   }
+}
+
+async function requestText(path: string, options: RequestInit = {}): Promise<string> {
+  const headers: Record<string, string> = {
+    ...(options.headers as Record<string, string>),
+  }
+  // credentials:'include' → le cookie de session HttpOnly accompagne la requête.
+  const res = await fetch(`${BASE_URL}${path}`, { ...options, headers, credentials: 'include' })
+  await ensureOk(res, path)
   return res.text()
 }
 
@@ -100,13 +106,17 @@ async function requestBlob(path: string, options: RequestInit = {}): Promise<Blo
   }
   // credentials:'include' → le cookie de session HttpOnly accompagne la requête.
   const res = await fetch(`${BASE_URL}${path}`, { ...options, headers, credentials: 'include' })
-  if (res.status === 401) handleUnauthorized(path, getToken() !== null)
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}))
-    const detail = (body as { detail?: unknown }).detail ?? null
-    throw new ApiError(res.status, detail, detailMessage(detail, res.statusText))
-  }
+  await ensureOk(res, path)
   return res.blob()
+}
+
+/** Téléchargement nommé : le Blob et l'en-tête `Content-Disposition`, qui porte
+ *  le nom de fichier choisi par le serveur. */
+async function requestFile(path: string): Promise<{ blob: Blob; disposition: string | null }> {
+  // credentials:'include' → le cookie de session HttpOnly accompagne la requête.
+  const res = await fetch(`${BASE_URL}${path}`, { credentials: 'include' })
+  await ensureOk(res, path)
+  return { blob: await res.blob(), disposition: res.headers.get('Content-Disposition') }
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -116,12 +126,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   }
 
   const res = await fetch(`${BASE_URL}${path}`, { ...options, headers, credentials: 'include' })
-  if (res.status === 401) handleUnauthorized(path, getToken() !== null)
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}))
-    const detail = (body as { detail?: unknown }).detail ?? null
-    throw new ApiError(res.status, detail, detailMessage(detail, res.statusText))
-  }
+  await ensureOk(res, path)
   if (res.status === 204) return undefined as T
   return res.json() as Promise<T>
 }
@@ -136,12 +141,7 @@ async function requestForm<T>(path: string, form: FormData): Promise<T> {
     headers,
     credentials: 'include',
   })
-  if (res.status === 401) handleUnauthorized(path, getToken() !== null)
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}))
-    const detail = (body as { detail?: unknown }).detail ?? null
-    throw new ApiError(res.status, detail, detailMessage(detail, res.statusText))
-  }
+  await ensureOk(res, path)
   return res.json() as Promise<T>
 }
 
@@ -222,6 +222,14 @@ export interface TemplateInfo {
   type_slugs: string[]
   /** Blocs utilisateurs (tous workspaces) portés par les types de ce template. */
   blocks_count: number
+  /** Vues de liste citées par le template, dans l'ordre de `list_views` (vide sans vue). */
+  list_views: string[]
+}
+
+/** Template installé par envoi de fichier (`POST /templates/upload`). */
+export interface TemplateUploadOut extends TemplateInfo {
+  /** Fichiers de l'archive ignorés (vue non citée par `list_views`), un par ligne. */
+  warnings: string[]
 }
 
 export interface GalleryPullDiff {
@@ -231,6 +239,11 @@ export interface GalleryPullDiff {
   new_types: string[]
   /** Propriétés ajoutées aux types déjà installés : « type.prop ». */
   new_properties: string[]
+  /** Vues de liste : le pull remplace le dossier de vues de la bibliothèque.
+   *  « Modifiée » = contenu différent (la mise en forme seule n'en est pas une). */
+  new_views: string[]
+  changed_views: string[]
+  removed_views: string[]
 }
 
 export interface RemoteTemplateInfo {
@@ -782,11 +795,19 @@ export const publicApi = {
 
 export const templatesApi = {
   getYaml: (slug: string) => requestText(`/templates/${slug}/yaml`),
+  /** `views` n'est jamais envoyé : absent, le serveur garde les fichiers de vues
+   *  tels quels (présent, il remplacerait le dossier de vues). */
   saveYaml: (slug: string, content: string) =>
     api.put<TemplateInfo>(`/templates/${slug}/yaml`, { yaml_content: content }),
-  /** Installe un nouveau template global depuis un YAML natif uploadé (création seule). */
-  create: (content: string) =>
-    api.post<TemplateInfo>('/templates', { yaml_content: content }),
+  /** Installe un nouveau template depuis un fichier `.yaml` (sans vue) ou `.zip`
+   *  (`<slug>.yaml` + `<slug>.views/`) ; création seule. */
+  upload: (file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return requestForm<TemplateUploadOut>('/templates/upload', form)
+  },
+  /** Le template tel qu'installé : `.zip` s'il cite des vues, `.yaml` sinon. */
+  download: (slug: string) => requestFile(`/templates/${slug}/download`),
   /** Export aplati (héritage résolu) en JSON téléchargeable, appel authentifié. */
   exportBlob: (slug: string) => requestBlob(`/templates/${slug}/export`),
   delete: (slug: string) => api.delete(`/templates/${slug}`),

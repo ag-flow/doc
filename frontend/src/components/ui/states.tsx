@@ -90,7 +90,8 @@ export function ErrorLine({ message, testId = 'error-line' }: {
   return (
     <div aria-live="polite" className="empty:hidden">
       {message && (
-        <p className="mb-5 text-[14px] text-accent-2-700" data-testid={testId}>
+        // pre-line : une erreur d'API mise en forme tient sur plusieurs lignes.
+        <p className="mb-5 whitespace-pre-line text-[14px] text-accent-2-700" data-testid={testId}>
           {message}
         </p>
       )}

@@ -84,7 +84,7 @@
   "tpl": {
     "title": "Templates",
     "export": "Exporter (JSON aplati)",
-    "importFile": "Importer un fichier…",
+    "importFile": "Importer un fichier (.yaml, .zip)…",
     "importingFile": "Import…",
     "tabLocal": "Bibliothèque locale",
     "tabGallery": "Galerie en ligne",
@@ -141,7 +141,58 @@
     "updateNewTypes": "Types ajoutés :",
     "updateNewProps": "Propriétés ajoutées :",
     "updateNoChange": "Aucun changement de structure (contenu ou libellés seulement).",
-    "updateConfirm": "Mettre à jour le template"
+    "updateConfirm": "Mettre à jour le template",
+    "importTypesNoOp": "Types déjà à jour.",
+    "reapply": "Réappliquer",
+    "reapplyHint": "Rejouer l'import de ce template à la même version : une vue de liste modifiée ou supprimée dans un bloc fait l'objet d'une question avant toute écriture.",
+    "download": "Télécharger le fichier (.yaml, ou .zip avec ses vues)",
+    "uploaded": "Template « {{template}} » installé (v{{version}}).",
+    "uploadWarnings": "Fichiers ignorés :",
+    "colViews": "Vues de liste",
+    "listViewsLabel": "Vues de liste :",
+    "updateNewViews": "Vues ajoutées :",
+    "updateChangedViews": "Vues modifiées :",
+    "updateRemovedViews": "Vues retirées (celles déjà déposées restent dans les blocs) :",
+    "viewPlan": {
+      "title": "Vues de liste de « {{template}} »",
+      "intro": "Des vues déposées par ce template ont changé depuis leur dépôt. Répondez vue par vue : rien n'est importé tant qu'une question reste sans réponse.",
+      "question": "Bloc « {{block}} » — vue « {{view}} »",
+      "locallyModified": "Modifiée dans le bloc depuis son dépôt.",
+      "templateChanged": "Changée dans le template depuis son dépôt.",
+      "deleted": "Supprimée du bloc depuis son dépôt.",
+      "choice": {
+        "overwrite": "Écraser par la version du template",
+        "keep": "Garder la vue du bloc",
+        "restore": "Remettre la vue",
+        "skip": "Ne pas la remettre"
+      },
+      "infoTitle": "Sans question",
+      "infoLine": "Bloc « {{block}} » — vue « {{view}} » : {{status}}",
+      "info": {
+        "deposit": "sera déposée",
+        "unchanged": "identique au template, rien à faire",
+        "skipped_manual": "une vue faite main porte ce nom dans le bloc : laissée intacte"
+      },
+      "missing_one": "{{count}} question sans réponse.",
+      "missing_other": "{{count}} questions sans réponse.",
+      "confirm": "Importer avec ces réponses"
+    },
+    "viewResult": {
+      "summary": "Vues de liste : {{parts}}.",
+      "deposited_one": "{{count}} déposée",
+      "deposited_other": "{{count}} déposées",
+      "overwritten_one": "{{count}} écrasée",
+      "overwritten_other": "{{count}} écrasées",
+      "restored_one": "{{count}} remise",
+      "restored_other": "{{count}} remises",
+      "kept_one": "{{count}} gardée",
+      "kept_other": "{{count}} gardées",
+      "skipped_one": "{{count}} non remise",
+      "skipped_other": "{{count}} non remises",
+      "unchanged_one": "{{count}} inchangée",
+      "unchanged_other": "{{count}} inchangées",
+      "manual": "Vue faite main laissée intacte : bloc « {{block}} », vue « {{view}} »."
+    }
   },
   "ws": {
     "title": "Workspaces",
@@ -671,7 +722,12 @@
   },
   "error": {
     "generic": "Une erreur est survenue",
-    "notFound": "Introuvable"
+    "notFound": "Introuvable",
+    "file": "Fichier : {{file}}",
+    "entry": "Entrée de l'archive : {{entry}}",
+    "item": "• {{text}}",
+    "conflict": "{{path}} : {{detail}}",
+    "blocks": "Blocs concernés :"
   },
   "views": {
     "saveAs": "Enregistrer comme vue",
