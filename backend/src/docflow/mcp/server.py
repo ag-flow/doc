@@ -11,7 +11,7 @@ from mcp.types import CallToolResult, ImageContent, TextContent, Tool
 
 from docflow.apikeys.authz import allowed_workspace_slugs, scope_allows
 from docflow.config.settings import Settings
-from docflow.mcp import artifact_tools, calllog, dataset_tools, errors
+from docflow.mcp import artifact_tools, calllog, dataset_tools, errors, template_update_tools
 from docflow.mcp.coerce import as_bool
 from docflow.mcp.session import acting_identity, current_session, require_identity
 from docflow.templates.list_view_schemas import (
@@ -1311,6 +1311,7 @@ _TOOLS: list[Tool] = [
     ),
     *artifact_tools.ARTIFACT_TOOLS,
     *dataset_tools.DATASET_TOOLS,
+    *template_update_tools.TEMPLATE_UPDATE_TOOLS,
 ]
 
 # Le contrat d'erreur est annoncé UNE fois au niveau du serveur plutôt que
@@ -1400,8 +1401,17 @@ _WS_TOOLS: dict[str, bool] = {
 # Outils structurels : réservés aux profils admin quand la session vient d'une clé API.
 # create_api_profile / generate_api_key permettraient sinon à une clé scopée de
 # fabriquer un profil admin et d'escalader hors de son périmètre.
+# Mise à jour groupée des templates : comme import_template, et son périmètre
+# « propriétaire » ignore les scopes de la clé.
 _ADMIN_TOOLS = frozenset(
-    {"create_workspace", "import_template", "create_api_profile", "generate_api_key"}
+    {
+        "create_workspace",
+        "import_template",
+        "create_api_profile",
+        "generate_api_key",
+        "preview_template_updates",
+        "apply_template_updates",
+    }
 )
 
 
@@ -1638,6 +1648,10 @@ async def _dispatch_tool(
         return await _add_workspace_member(pool, arguments)
     if name == "remove_workspace_member":
         return await _remove_workspace_member(pool, arguments)
+    if name == "preview_template_updates":
+        return await template_update_tools.handle_preview_template_updates(pool, arguments)
+    if name == "apply_template_updates":
+        return await template_update_tools.handle_apply_template_updates(pool, arguments)
     if name == "create_upload":
         return await artifact_tools.handle_create_upload(pool, _settings, arguments)
     if name == "create_artifact":

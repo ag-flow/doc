@@ -36,6 +36,16 @@ Un workspace est un espace de travail isolé. Les documents, types, blocs et aut
 
 Depuis la page d'accueil, cliquer sur **« Nouveau workspace »**, saisir un nom et un slug (identifiant URL, lettres minuscules et tirets uniquement).
 
+### Mettre à jour mes templates
+
+Quand la bibliothèque porte une version plus récente d'un template importé dans un de **vos** workspaces, le bouton **Mettre à jour mes templates (N)** apparaît en haut de la page. N est le nombre de mises à jour possibles, tous workspaces confondus. Seuls les workspaces dont vous êtes propriétaire sont concernés ; un workspace archivé est écarté.
+
+1. Le bouton ouvre un aperçu, groupé par workspace : pour chaque template, le changement de version et ce qui serait fait. Rien n'est encore écrit.
+2. Une mise à jour **Bloquée** dit pourquoi (par exemple un conflit de type). Elle ne sera pas lancée.
+3. **Mettre à jour N templates** lance les seules mises à jour **Prêtes**. Le bilan dit, pour chacune : **Mise à jour**, **Ignorée** (la situation a changé depuis l'aperçu) ou **Échec**, avec la raison.
+
+Les vues de liste suivent une règle prudente, sans question : une vue que vous avez modifiée dans un bloc est gardée, une vue que vous avez supprimée n'est pas remise. L'aperçu et le bilan les listent. Pour remplacer une vue gardée ou remettre une vue supprimée, ouvrez **Types fonctionnels** dans le workspace concerné et cliquez **Réappliquer** à côté du template : chaque vue fait alors l'objet d'une question (§ 6).
+
 ### Naviguer entre workspaces
 
 La liste des workspaces apparaît sur la page d'accueil. Cliquer sur un workspace ouvre sa vue principale.

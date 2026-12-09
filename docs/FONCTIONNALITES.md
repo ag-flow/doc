@@ -577,9 +577,23 @@ Avec `template_slug`, la création s'assure d'abord que les types du template ex
 - **Rien n'est supprimé** : une vue retirée de `list_views` dans une nouvelle version est ignorée. Elle reste dans les blocs où elle a été déposée, avec sa trace, et n'est plus déposée dans les nouveaux blocs. Une vue nouvelle est déposée à côté des vues existantes.
 - Supprimer un bloc emporte ses traces. Supprimer une vue déposée la marque « supprimée » : le prochain import pose la question `ask_restore`.
 
+### Mise à jour groupée
+
+Un utilisateur met à jour en une fois les templates de **tous les workspaces dont il est propriétaire**, au lieu de passer workspace par workspace.
+
+- **Périmètre** : workspaces dont l'utilisateur est le propriétaire (`owner_id`), non archivés. Être admin ne l'élargit pas ; un membre, même de rôle `owner`, n'est pas concerné. Un workspace archivé est en lecture seule : il est écarté.
+- **Candidats** : chaque template importé dont la bibliothèque porte une version plus récente. Un template retiré de la bibliothèque n'est pas proposé.
+- **Ordre** : dans un workspace, un template requis par un autre (`requires`) passe avant lui.
+- **Règle prudente**, appliquée aux vues de liste sans poser de question : une vue modifiée dans un bloc est gardée ; une vue supprimée n'est pas remise ; une vue intacte dans le bloc que seul le template a changée est écrasée (sinon les vues resteraient figées à leur premier dépôt). Le reste suit l'import ordinaire : ajouts et mises à jour douces seulement.
+- **Aperçu** : chaque mise à jour est jouée pour de vrai, workspace par workspace, dans une transaction annulée à la fin. Un template dépendant s'analyse donc sur l'état que la mise à jour de sa dépendance produit. Rien n'est écrit. Chaque entrée sort `ready` ou `blocked` (avec la raison : conflits bloquants, template modifié dans la bibliothèque pendant l'analyse…), avec le nombre d'ajouts et les vues laissées telles quelles (`untouched_views` : `{block, view, situation: modified|deleted}`).
+- **Exécution** : seule la liste confirmée est exécutée, dans l'ordre des candidats. Chaque couple workspace × template a sa transaction : un échec n'écrit rien pour lui et n'arrête pas les autres. Avant d'écrire, le couple est revérifié ; il est ignoré (`skipped`) si le workspace n'existe pas ou n'appartient pas à l'appelant (même message dans les deux cas, pour ne pas révéler qu'un workspace existe), s'il est archivé, ou si la version importée ou celle de la bibliothèque a changé depuis l'aperçu. Un import refusé (conflit bloquant, fichier du template réécrit pendant l'opération) donne `failed`. Statuts : `updated`, `skipped`, `failed`, avec la raison. Rejouée, la même liste n'écrit plus rien.
+
+Pour remplacer une vue gardée ou remettre une vue supprimée : **Réappliquer** le template dans le workspace concerné, qui pose la question vue par vue.
+
 ### Interface
 
 - Écran **Types fonctionnels** du workspace : **Importer un template**, **Mettre à jour** (la bibliothèque a une version plus récente) et **Réappliquer** (même version) suivent le même parcours. Un `dry_run` d'abord ; si le plan pose des questions, un dialogue demande une réponse par bloc × vue, sans rien présélectionner, et l'import reste bloqué tant qu'une réponse manque. **Annuler** n'importe rien. Si la situation change pendant le dialogue au point de poser une question nouvelle ou de rendre une réponse caduque, l'import est refusé sans écriture, une nouvelle analyse rouvre le dialogue et seules les réponses aux mêmes questions (même bloc, même vue, même type de question) sont reprises.
+- Écran **Workspaces** : **Mettre à jour mes templates (N)** n'apparaît que s'il y a au moins une mise à jour candidate. La fenêtre montre l'aperçu par workspace ; **Mettre à jour N templates** n'envoie que les entrées prêtes, puis affiche le bilan.
 - Écran **Templates** : colonne **Vues de liste**, envoi `.yaml` / `.zip`, téléchargement du fichier source, export JSON aplati, édition du YAML (sans les vues : leurs fichiers sont gardés) et diff de galerie qui liste les vues ajoutées, modifiées et retirées.
 
 ### Opérations
@@ -603,11 +617,14 @@ POST   /api/templates/gallery/pull/diff       ← ce qu'une mise à jour changer
 POST   /api/templates/gallery/pull            ← installe ou met à jour depuis la galerie
 POST   /api/workspaces/{ws}/templates/import  ← import dans un workspace
 GET    /api/workspaces/{ws}/templates         ← templates importés dans le workspace, avec leur version
+GET    /api/me/template-updates               ← mises à jour candidates de mes workspaces (sans analyse)
+GET    /api/me/template-updates/preview       ← aperçu simulé, rien n'est écrit
+POST   /api/me/template-updates/apply         ← exécute la liste confirmée : {items: [{workspace, template, from_version, to_version}]}
 ```
 
-Toutes ces routes exigent l'authentification. La bibliothèque étant commune à toute l'instance, **l'installer, la modifier ou la supprimer, et toute la galerie, exigent le rôle admin** (`POST /api/templates`, `/upload`, `PUT …/yaml`, `DELETE`, et toutes les routes `/api/templates/gallery…` : consulter la galerie fait télécharger au serveur une URL de l'appelant) ; une clé API doit en plus avoir un profil admin. Sinon : 403, rien n'est écrit. Lire la bibliothèque (`GET /api/templates`, `…/yaml`, `/source`, `/download`, `/export`) et importer dans un workspace accessible restent ouverts à tout utilisateur authentifié. `POST /api/templates` et `/upload` ne font que créer : un slug déjà installé est refusé (409) ; on met à jour par `PUT` ou par la galerie. Le pull de galerie tire `<template>.yaml` puis chaque `<template>.views/<vue>.yaml` cité et valide tout avant d'écrire ; il ne touche à aucun workspace (les vues arrivent dans les blocs au prochain import). L'import est interdit aux clés API non-admin, comme `create_block` avec `template_slug`.
+Toutes ces routes exigent l'authentification. La bibliothèque étant commune à toute l'instance, **l'installer, la modifier ou la supprimer, et toute la galerie, exigent le rôle admin** (`POST /api/templates`, `/upload`, `PUT …/yaml`, `DELETE`, et toutes les routes `/api/templates/gallery…` : consulter la galerie fait télécharger au serveur une URL de l'appelant) ; une clé API doit en plus avoir un profil admin. Sinon : 403, rien n'est écrit. Lire la bibliothèque (`GET /api/templates`, `…/yaml`, `/source`, `/download`, `/export`) et importer dans un workspace accessible restent ouverts à tout utilisateur authentifié. `POST /api/templates` et `/upload` ne font que créer : un slug déjà installé est refusé (409) ; on met à jour par `PUT` ou par la galerie. Le pull de galerie tire `<template>.yaml` puis chaque `<template>.views/<vue>.yaml` cité et valide tout avant d'écrire ; il ne touche à aucun workspace (les vues arrivent dans les blocs au prochain import). L'import est interdit aux clés API non-admin, comme `create_block` avec `template_slug`. La mise à jour groupée (`/api/me/template-updates…`) est ouverte à tout utilisateur authentifié, sur ses propres workspaces ; une clé API doit avoir un profil admin (403 sinon). `apply` accepte au plus 1000 entrées, sans doublon, avec `to_version` > `from_version` (422 sinon).
 
-Outils MCP : `list_templates` (avec `list_views`), `get_template_yaml`, `export_template`, `import_template` (`dry_run`, `list_view_decisions`, `require_list_view_decisions`), `create_block` (`template_slug`).
+Outils MCP : `list_templates` (avec `list_views`), `get_template_yaml`, `export_template`, `import_template` (`dry_run`, `list_view_decisions`, `require_list_view_decisions`), `create_block` (`template_slug`), `preview_template_updates` et `apply_template_updates` (`items`) — mêmes règles que les routes `/api/me/template-updates`, refusés à une clé API non admin.
 
 ---
 

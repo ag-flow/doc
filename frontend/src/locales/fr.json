@@ -196,6 +196,33 @@
       "manual": "Vue faite main laissée intacte : bloc « {{block}} », vue « {{view}} »."
     }
   },
+  "tplUpdates": {
+    "button_one": "Mettre à jour mes templates ({{count}})",
+    "button_other": "Mettre à jour mes templates ({{count}})",
+    "title": "Mettre à jour mes templates",
+    "reportTitle": "Bilan de la mise à jour",
+    "analysing": "Analyse en cours : chaque mise à jour est simulée, rien n'est écrit…",
+    "none": "Les templates de vos workspaces sont tous à jour.",
+    "intro": "Voici ce qui serait fait dans les workspaces dont vous êtes propriétaire. Rien n'est encore écrit. Les vues de liste que vous avez modifiées ou supprimées restent telles quelles.",
+    "version": "v{{from}} → v{{to}}",
+    "status": {
+      "ready": "Prête",
+      "blocked": "Bloquée",
+      "updated": "Mise à jour",
+      "skipped": "Ignorée",
+      "failed": "Échec"
+    },
+    "adds_one": "{{count}} élément ajouté",
+    "adds_other": "{{count}} éléments ajoutés",
+    "untouched": {
+      "modified": "Vue « {{view}} » du bloc « {{block}} » modifiée localement : gardée.",
+      "deleted": "Vue « {{view}} » du bloc « {{block}} » supprimée localement : pas remise."
+    },
+    "summary": "Mises à jour : {{updated}} · ignorées : {{skipped}} · en échec : {{failed}}.",
+    "reapplyHint": "Pour remplacer une vue gardée ou remettre une vue supprimée : page Types du workspace, « Réappliquer » sur le template. Chaque vue fait alors l'objet d'une question.",
+    "confirm_one": "Mettre à jour {{count}} template",
+    "confirm_other": "Mettre à jour {{count}} templates"
+  },
   "ws": {
     "title": "Workspaces",
     "subtitle": "Vos espaces de travail. Ouvrez-en un pour accéder à ses blocs et documents.",

@@ -16,7 +16,7 @@ from docflow.templates.bundle import TemplateView, require_views
 from docflow.templates.diff import DiffResult, compute_diff
 from docflow.templates.inheritance import resolve
 from docflow.templates.list_view_deposit import import_template_views
-from docflow.templates.list_view_plan import ListViewDecisions, PlanItem
+from docflow.templates.list_view_plan import DecisionDefaults, ListViewDecisions, PlanItem
 from docflow.templates.models import AllowedValueDef, ConstraintDef, PropDef, ResolvedType, Template
 
 if TYPE_CHECKING:
@@ -416,12 +416,14 @@ async def run_import(
     views: Mapping[str, TemplateView] | None = None,
     list_view_decisions: ListViewDecisions | None = None,
     require_list_view_decisions: bool = False,
+    list_view_defaults: DecisionDefaults = "standard",
 ) -> ImportReport:
     """Importe un template. `views` : ses vues de liste (cf. `bundle.load_bundle`),
     obligatoires dès qu'il en cite ; `list_view_decisions` : les réponses données,
     vue par vue (défaut : garder une vue différente, remettre une vue supprimée) ;
     `require_list_view_decisions` : pas de défaut, une question sans réponse refuse
-    l'import (`ListViewDecisionsRequiredError`)."""
+    l'import (`ListViewDecisionsRequiredError`) ; `list_view_defaults="prudent"` :
+    ni écraser ni remettre, aucune question (mise à jour groupée)."""
     resolved = resolve(template)
 
     async with pool.acquire() as conn:
@@ -446,6 +448,7 @@ async def run_import(
                 views=views,
                 list_view_decisions=list_view_decisions,
                 require_list_view_decisions=require_list_view_decisions,
+                list_view_defaults=list_view_defaults,
             )
 
     if report.no_op:
@@ -485,6 +488,7 @@ async def _run_import_tx(
     list_view_decisions: ListViewDecisions | None = None,
     require_list_view_decisions: bool = False,
     reconcile_blocks: bool = True,
+    list_view_defaults: DecisionDefaults = "standard",
 ) -> ImportReport:
     """Corps de l'import, dans la transaction de l'appelant.
 
@@ -509,6 +513,7 @@ async def _run_import_tx(
                 dry_run=dry_run,
                 require_decisions=require_list_view_decisions,
                 reconcile_blocks=reconcile_blocks,
+                defaults=list_view_defaults,
             )
         except asyncpg.UniqueViolationError as e:
             raise ConcurrentImportError(

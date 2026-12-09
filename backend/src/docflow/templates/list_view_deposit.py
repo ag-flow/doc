@@ -35,6 +35,7 @@ from docflow.templates.bundle import (
     view_fingerprint,
 )
 from docflow.templates.list_view_plan import (
+    DecisionDefaults,
     ListViewDecisions,
     PlanItem,
     Trace,
@@ -69,6 +70,7 @@ async def import_template_views(
     dry_run: bool,
     require_decisions: bool = False,
     reconcile_blocks: bool = True,
+    defaults: DecisionDefaults = "standard",
 ) -> list[PlanItem]:
     """Valide, copie (I3) puis réconcilie. Même chemin en `dry_run`, sans écriture.
 
@@ -78,7 +80,8 @@ async def import_template_views(
     l'import réel lève `ListViewDecisionsRequiredError` (le dry_run, qui sert à
     connaître les questions, ne refuse jamais pour une réponse manquante).
     `reconcile_blocks=False` : validation et copie seules, aucun bloc existant
-    n'est touché (plan vide)."""
+    n'est touché (plan vide). `defaults` : réponse aux questions sans réponse
+    (`prudent` : aucune vue modifiée ou supprimée n'est touchée)."""
     ordered = [views[slug] for slug in template.list_views]
     types, props = await load_schema(conn, wk)
     _add_template_types(types, props, resolved)
@@ -102,7 +105,10 @@ async def import_template_views(
         parents.setdefault(rt.slug, rt.parent)
     steps = await _plan(conn, template.template, ordered, blocks, parents)
     resolve_decisions(
-        [s.item for s in steps], decisions, require_explicit=require_decisions and not dry_run
+        [s.item for s in steps],
+        decisions,
+        require_explicit=require_decisions and not dry_run,
+        defaults=defaults,
     )
     await _execute(conn, wk, template.template, steps, dry_run=dry_run)
     return [s.item for s in steps]

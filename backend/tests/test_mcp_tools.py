@@ -243,6 +243,8 @@ async def test_tools_count(db_pool: asyncpg.Pool) -> None:
         "apply_mockup_base",
         "propagate_mockup_base",
         "mockup_base_drift",
+        "preview_template_updates",
+        "apply_template_updates",
     }
     assert names == expected, f"Outils inattendus ou manquants : {names ^ expected}"
 

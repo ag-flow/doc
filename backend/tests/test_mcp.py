@@ -74,7 +74,7 @@ async def test_list_tools_returns_all_tools(db_pool: asyncpg.Pool) -> None:
     assert "mockup_base_drift" in tool_names
     assert "list_block_views" in tool_names
     assert "create_list_view" in tool_names
-    assert len(_TOOLS) == 65
+    assert len(_TOOLS) == 67
 
 
 async def test_configure_sets_pool(db_pool: asyncpg.Pool) -> None:

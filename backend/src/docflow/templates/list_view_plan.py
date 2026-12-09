@@ -7,7 +7,9 @@ Partie PURE de la réconciliation — aucune connexion :
 - I5, décisions : défaut `keep` (vue différente) et `restore` (vue supprimée) ;
   une réponse qui ne correspond à aucune question posée est refusée. Quand
   l'appelant l'exige (l'interface), aucun défaut : une question sans réponse
-  refuse aussi l'import.
+  refuse aussi l'import. Défauts `prudent` (mise à jour groupée) : aucune vue
+  modifiée ou supprimée dans le bloc n'est touchée (`keep`, `skip`) ; une vue
+  intacte que seul le template a changée le suit (`overwrite`).
 """
 
 from __future__ import annotations
@@ -32,6 +34,9 @@ _ALLOWED: dict[str, tuple[ListViewDecision, ...]] = {
     "ask_overwrite": ("keep", "overwrite"),
     "ask_restore": ("restore", "skip"),
 }
+#: Jeu de défauts appliqué aux questions sans réponse. `prudent` : la mise à jour
+#: groupée ne pose aucune question et ne touche à aucune vue modifiée ou supprimée.
+DecisionDefaults = Literal["standard", "prudent"]
 _ACTION_OF: dict[ListViewDecision, ActionKind] = {
     "overwrite": "overwritten",
     "keep": "kept",
@@ -161,14 +166,19 @@ def classify(
 
 
 def resolve_decisions(
-    items: list[PlanItem], decisions: ListViewDecisions, *, require_explicit: bool = False
+    items: list[PlanItem],
+    decisions: ListViewDecisions,
+    *,
+    require_explicit: bool = False,
+    defaults: DecisionDefaults = "standard",
 ) -> None:
     """Pose sur chaque question la décision donnée, ou le défaut ; et l'action qui suit.
 
     Toutes les réponses inadaptées sont rapportées d'un coup (`ListViewDecisionError`),
     avant toute écriture. `require_explicit` : aucun défaut ne répond — une question
     sans réponse refuse aussi, avec les réponses inadaptées
-    (`ListViewDecisionsRequiredError`, qui porte le plan courant)."""
+    (`ListViewDecisionsRequiredError`, qui porte le plan courant). `defaults` : le
+    jeu de défauts des questions sans réponse."""
     issues = _refused(items, decisions)
     if require_explicit:
         unanswered = [
@@ -180,10 +190,20 @@ def resolve_decisions(
         raise ListViewDecisionError(issues)
     for item in items:
         if item.plan in _ALLOWED:
-            item.decision = decisions.get(item.block, {}).get(item.view, _ALLOWED[item.plan][0])
+            fallback = _prudent(item) if defaults == "prudent" else _ALLOWED[item.plan][0]
+            item.decision = decisions.get(item.block, {}).get(item.view, fallback)
             item.action = _ACTION_OF[item.decision]
         elif item.plan == "deposit":
             item.action = "deposited"
+
+
+def _prudent(item: PlanItem) -> ListViewDecision:
+    """Ne rien défaire de ce que l'utilisateur a fait : une vue supprimée n'est pas
+    remise, une vue modifiée est gardée. Seule une vue intacte (`locally_modified`
+    faux) suit le template ; un état inconnu se traite comme une modification."""
+    if item.plan == "ask_restore":
+        return "skip"
+    return "overwrite" if item.locally_modified is False else "keep"
 
 
 def _refused(items: list[PlanItem], decisions: ListViewDecisions) -> list[str]:

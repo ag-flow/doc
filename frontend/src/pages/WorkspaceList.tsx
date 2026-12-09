@@ -14,6 +14,7 @@ import { Field } from '../components/ui/field'
 import { SectionHead } from '../components/SectionHead'
 import { EmptyState, ErrorLine, TableSkeleton } from '../components/ui/states'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { TemplateUpdatesButton } from '../components/templates/TemplateUpdatesButton'
 
 const SLUG_RE = /^[a-z0-9][a-z0-9_-]*$/
 
@@ -108,6 +109,7 @@ export default function WorkspaceList() {
           className="w-[220px] rounded-none border-0 border-b border-[var(--color-divider)] bg-transparent pl-0"
           data-testid="ws-filter"
         />
+        <TemplateUpdatesButton />
         <Button
           onClick={() => { setSlug(''); setSlugTouched(false); setShowCreate(true) }}
           data-testid="create-ws-btn"
