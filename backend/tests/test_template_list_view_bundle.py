@@ -54,7 +54,7 @@ def test_list_views_slug_invalide_refuse(bad: str) -> None:
 
 def test_list_views_doublon_refuse() -> None:
     with pytest.raises(ValidationError, match="double"):
-        Template.model_validate({**_BASE, "list_views": ["v", "w", "v"]})
+        Template.model_validate({**_BASE, "list_views": ["bugs", "suivi", "bugs"]})
 
 
 def test_template_reste_extra_forbid() -> None:
@@ -116,7 +116,7 @@ def test_fichier_non_cite_ignore_avec_avertissement(library: pathlib.Path) -> No
 
 
 def test_slug_de_template_invalide_refuse_avant_tout_chemin(tmp_path: pathlib.Path) -> None:
-    raw = {**_BASE, "template": "../evil", "list_views": ["v"]}
+    raw = {**_BASE, "template": "../evil", "list_views": ["vue"]}
     (tmp_path / "evil.yaml").write_text(yaml.dump(raw))
     with pytest.raises(TemplateViewError, match="slug de template"):
         load_bundle(tmp_path / "evil.yaml")
@@ -138,6 +138,6 @@ def test_empreinte_ignore_la_mise_en_forme() -> None:
 
 
 def test_require_views_refuse_une_vue_citee_non_fournie() -> None:
-    tpl = Template.model_validate({**_BASE, "list_views": ["v"]})
-    with pytest.raises(TemplateViewError, match="tpl-vues.views/v.yaml"):
+    tpl = Template.model_validate({**_BASE, "list_views": ["vue"]})
+    with pytest.raises(TemplateViewError, match="tpl-vues.views/vue.yaml"):
         require_views(tpl, {})

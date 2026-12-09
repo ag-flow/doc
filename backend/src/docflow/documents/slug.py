@@ -6,8 +6,9 @@ de la fratrie (même parent, ou racine du workspace) par un suffixe incrémental
 déterministe : `base`, `base-2`, `base-3`… Un slug explicite en collision garde
 le rejet 409 (intention appelant) — cette logique ne s'applique qu'au cas auto.
 
-Le slug produit respecte `_SLUG_RE` du schéma document (2–80 car., minuscules,
-chiffres, tirets, commence/finit par un alphanumérique).
+La règle d'un slug de document (2–80 car., minuscules, chiffres, tirets,
+commence/finit par un alphanumérique) vit ICI, une seule fois : le schéma des
+documents, les vues de liste et les templates qui en déposent l'importent.
 """
 
 from __future__ import annotations
@@ -19,8 +20,26 @@ from collections.abc import Collection
 
 import asyncpg
 
-# Laisse la place au suffixe « -NNN » dans la limite des 80 caractères.
-_MAX_BASE = 76
+#: Règle d'un slug de document : 2–80 car., minuscules, chiffres et tirets,
+#: alphanumérique aux deux bouts (pas de `_`, pas de tiret final).
+DOCUMENT_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,78}[a-z0-9]$")
+DOCUMENT_SLUG_MAX = 80
+#: Base suffixable : laisse la place au suffixe « -NNN » dans la limite des 80.
+SUFFIXABLE_BASE_MAX = 76
+
+
+def validate_document_slug(
+    value: str, field: str = "slug", *, max_length: int = DOCUMENT_SLUG_MAX
+) -> str:
+    """Valide un slug de document ; `ValueError` (lisible par pydantic) sinon.
+
+    `max_length` resserre la borne pour un slug destiné à être suffixé."""
+    if not DOCUMENT_SLUG_RE.match(value) or len(value) > max_length:
+        raise ValueError(
+            f"{field} invalide : {value!r} — minuscules, chiffres et tirets,"
+            f" 2–{max_length} chars, commence et finit par un alphanumérique"
+        )
+    return value
 
 
 def document_base_slug(title: str) -> str:
@@ -33,7 +52,7 @@ def document_base_slug(title: str) -> str:
     s = re.sub(r"[^a-z0-9\s-]", "", s)  # garde alphanum, espaces, tirets
     s = re.sub(r"\s+", "-", s)  # espaces → tirets
     s = re.sub(r"-+", "-", s).strip("-")  # collapse + trim des tirets
-    s = s[:_MAX_BASE].strip("-")
+    s = s[:SUFFIXABLE_BASE_MAX].strip("-")
     return s if len(s) >= 2 else "doc"
 
 

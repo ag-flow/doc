@@ -16,12 +16,13 @@ import uuid
 
 import asyncpg
 from fastapi import HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from docflow.codecs.list_view import CONTENT_TYPE
 from docflow.db.helpers import require_workspace
 from docflow.documents.block_query import _resolve_block
 from docflow.documents.list_view_validation import ensure_list_view_valid
+from docflow.documents.slug import validate_document_slug
 from docflow.documents.version_writes import insert_document_version
 
 
@@ -38,6 +39,13 @@ class ListViewCreate(BaseModel):
     title: str
     slug: str | None = None
     content: str
+
+    @field_validator("slug")
+    @classmethod
+    def _slug_valid(cls, v: str | None) -> str | None:
+        # Une vue est un document racine : son slug suit la règle des documents,
+        # validée AVANT tout usage comme identifiant.
+        return None if v is None else validate_document_slug(v)
 
 
 _SELECT_VIEWS = """

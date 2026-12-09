@@ -5,6 +5,16 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from docflow.db.helpers import validate_slug
+from docflow.documents.slug import SUFFIXABLE_BASE_MAX, validate_document_slug
+
+
+def validate_view_slug(value: str, field: str = "slug de vue") -> str:
+    """Slug d'une vue de liste déposée par un template.
+
+    Il devient le slug d'un document RACINE, suffixé `-N` s'il est pris ailleurs
+    dans le workspace : règle des slugs de documents, bornée à la base suffixable
+    pour que `<slug>-<n>` la respecte encore. Validé AVANT tout usage en chemin."""
+    return validate_document_slug(value, field, max_length=SUFFIXABLE_BASE_MAX)
 
 
 class ConstraintDef(BaseModel):
@@ -100,8 +110,9 @@ class Template(BaseModel):
     @field_validator("list_views")
     @classmethod
     def _list_views_valid(cls, v: list[str]) -> list[str]:
-        # Validé ici, AVANT tout usage : chaque slug devient un nom de fichier.
-        slugs = [validate_slug(s, "list_views") for s in v]
+        # Validé ici, AVANT tout usage : chaque slug devient un nom de fichier,
+        # puis le slug d'un document racine (règle des documents).
+        slugs = [validate_view_slug(s, "list_views") for s in v]
         doubles = sorted({s for s in slugs if slugs.count(s) > 1})
         if doubles:
             raise ValueError(f"list_views : slug(s) en double : {', '.join(doubles)}")

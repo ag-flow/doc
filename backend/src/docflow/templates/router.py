@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import pathlib
 import re
@@ -13,12 +14,15 @@ from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel, Field, HttpUrl, field_validator
 
 from docflow.auth.deps import require_api_key_admin_write, require_authenticated
+from docflow.templates import catalog, library_ops
 from docflow.templates.bundle import TemplateViewError, load_bundle
+from docflow.templates.envelope import export_payload, stored_view_texts
 from docflow.templates.gallery import (
     GalleryError,
     RemoteTemplateData,
+    diff_views,
+    fetch_bundle,
     fetch_gallery,
-    fetch_template,
     pull_template,
 )
 from docflow.templates.importer import (
@@ -30,6 +34,14 @@ from docflow.templates.importer import (
     run_import,
 )
 from docflow.templates.inheritance import InheritanceCycleError, resolve
+from docflow.templates.library_http import library_errors
+from docflow.templates.library_schemas import (
+    TemplateInfo,
+    TemplateUploadIn,
+    TemplateYamlBody,
+    template_info,
+)
+from docflow.templates.library_write import delete_template_files
 from docflow.templates.list_view_plan import ListViewDecisionError, ListViewDecisions
 from docflow.templates.list_view_schemas import (
     ListViewPlanItemOut,
@@ -52,20 +64,9 @@ router = APIRouter(tags=["templates"])
 _Auth = Depends(require_authenticated)
 
 
-class TemplateInfo(BaseModel):
-    template: str
-    label: str
-    version: int
-    path: str
-    concrete_types: int
-    type_slugs: list[str]
-    # Blocs utilisateurs (tous workspaces) portés par les types de ce template.
-    blocks_count: int = 0
-
-
-class TemplateYamlBody(BaseModel):
-    model_config = {"extra": "forbid"}
-    yaml_content: str
+def library_dir() -> pathlib.Path:
+    """Bibliothèque des routes REST de templates, lue à l'appel (déplaçable en test)."""
+    return _TEMPLATES_DIR
 
 
 class ImportTemplateIn(BaseModel):
@@ -76,12 +77,6 @@ class ImportTemplateIn(BaseModel):
     # Réponses aux questions du plan de vues (T5), vue par vue ; absentes = défaut
     # (garder une vue différente, remettre une vue supprimée).
     list_view_decisions: ListViewDecisions = Field(default_factory=dict)
-
-
-class TemplateUploadIn(BaseModel):
-    model_config = {"extra": "forbid"}
-
-    yaml_content: str
 
 
 class ImportResultOut(BaseModel):
@@ -153,33 +148,15 @@ def load_templates(templates_dir: pathlib.Path) -> list[TemplateInfo]:
             with yaml_file.open() as f:
                 raw = yaml.safe_load(f)
             tpl = Template.model_validate(raw)
-            resolved = resolve(tpl)
-            result.append(
-                TemplateInfo(
-                    template=tpl.template,
-                    label=tpl.label,
-                    version=tpl.version,
-                    path=yaml_file.name,
-                    concrete_types=len(resolved),
-                    type_slugs=[r.slug for r in resolved],
-                )
-            )
+            result.append(template_info(tpl, resolve(tpl), yaml_file.name))
         except Exception:
             log.warning("template_load_error", file=yaml_file.name, exc_info=True)
     return result
 
 
 def _find_template_file(template_slug: str) -> pathlib.Path:
-    for yaml_file in _TEMPLATES_DIR.glob("*.yaml"):
-        try:
-            with yaml_file.open() as f:
-                raw = yaml.safe_load(f)
-            tpl = Template.model_validate(raw)
-            if tpl.template == template_slug:
-                return yaml_file
-        except Exception:
-            continue
-    raise HTTPException(status_code=404, detail=f"template '{template_slug}' introuvable")
+    with library_errors():
+        return catalog.find_template_file(template_slug, _TEMPLATES_DIR)
 
 
 # Blocs (tous workspaces) portés par un type issu de chaque template — le
@@ -195,7 +172,7 @@ ORDER BY w.slug, b.label
 
 
 @router.get("/templates", response_model=list[TemplateInfo])
-async def list_templates(request: Request) -> list[TemplateInfo]:
+async def list_templates(request: Request, _: None = _Auth) -> list[TemplateInfo]:
     templates = load_templates(_TEMPLATES_DIR)
     rows = await request.app.state.pool.fetch(_BLOCKS_BY_TEMPLATE)
     counts: dict[str, int] = {}
@@ -319,6 +296,11 @@ class GalleryPullDiffOut(BaseModel):
     new_types: list[str]
     # Propriétés ajoutées aux types déjà installés : « type.prop ».
     new_properties: list[str]
+    # Vues de liste (T5) : le pull remplace le dossier de vues de la bibliothèque.
+    # « Modifiée » = empreinte différente (la mise en forme seule n'en est pas une).
+    new_views: list[str] = Field(default_factory=list)
+    changed_views: list[str] = Field(default_factory=list)
+    removed_views: list[str] = Field(default_factory=list)
 
 
 @router.post("/templates/gallery/pull/diff", response_model=GalleryPullDiffOut)
@@ -326,17 +308,22 @@ async def diff_gallery_pull(
     body: GalleryPullIn,
     _: None = _Auth,
 ) -> GalleryPullDiffOut:
-    """Ce que la mise à jour changerait — AVANT de confirmer (aucune écriture)."""
+    """Ce que la mise à jour changerait — AVANT de confirmer (aucune écriture).
+
+    Les vues sont tirées et validées comme par le pull : une vue manquante ou
+    invalide est refusée ici, pas après la confirmation."""
     try:
-        remote_tpl = await fetch_template(body.source_url, body.template_slug)
+        remote = await fetch_bundle(body.source_url, body.template_slug)
     except GalleryError as e:
         raise HTTPException(status_code=502, detail=str(e)) from e
     except Exception as e:
         raise HTTPException(status_code=422, detail=f"Template invalide : {e}") from e
 
+    remote_tpl = remote.template
     remote_types = {r.slug: r for r in resolve(remote_tpl)}
     local = {t.template: t for t in load_templates(_TEMPLATES_DIR)}.get(body.template_slug)
     local_types: dict[str, set[str]] = {}
+    local_views: dict[str, str] = {}
     installed_version: int | None = None
     if local is not None:
         installed_version = local.version
@@ -345,6 +332,7 @@ async def diff_gallery_pull(
             local_tpl = Template.model_validate(yaml.safe_load(f))
         for r in resolve(local_tpl):
             local_types[r.slug] = {p.slug for p in r.properties}
+        local_views = stored_view_texts(yaml_file, local_tpl)
 
     new_types = sorted(slug for slug in remote_types if slug not in local_types)
     new_properties = sorted(
@@ -354,12 +342,16 @@ async def diff_gallery_pull(
         for p in r.properties
         if p.slug not in local_types[slug]
     )
+    new_views, changed_views, removed_views = diff_views(local_views, remote.views)
     return GalleryPullDiffOut(
         template=body.template_slug,
         installed_version=installed_version,
         remote_version=remote_tpl.version,
         new_types=new_types,
         new_properties=new_properties,
+        new_views=new_views,
+        changed_views=changed_views,
+        removed_views=removed_views,
     )
 
 
@@ -376,15 +368,7 @@ async def pull_from_gallery(
     except Exception as e:
         raise HTTPException(status_code=422, detail=f"Template invalide : {e}") from e
 
-    resolved = resolve(tpl)
-    return TemplateInfo(
-        template=tpl.template,
-        label=tpl.label,
-        version=tpl.version,
-        path=f"{tpl.template}.yaml",
-        concrete_types=len(resolved),
-        type_slugs=[r.slug for r in resolved],
-    )
+    return template_info(tpl, resolve(tpl), f"{tpl.template}.yaml")
 
 
 # ── Templates locaux (CRUD) ─────────────────────────────────────────────────
@@ -405,33 +389,25 @@ async def export_template(template_slug: str, _: None = _Auth) -> Response:
 
     Snapshot fidèle de l'état une fois l'héritage résolu — tel qu'il vit après
     import : chaque type concret (les `abstract` exclus) porte toutes ses
-    propriétés directement, et son `parent` (hiérarchie). Ce n'est pas un
+    propriétés directement, et son `parent` (hiérarchie) ; `requires`,
+    `list_views` et le contenu des vues (`views`) l'accompagnent. Ce n'est pas un
     aller-retour mécanique : reconstruire l'héritage à partir de l'export est un
     travail d'interprétation (cf. fiche 45d5da21).
     """
     yaml_file = _find_template_file(template_slug)
     try:
-        tpl = Template.model_validate(yaml.safe_load(yaml_file.read_text()))
-        resolved = resolve(tpl)
-    except HTTPException:
-        raise
+        bundle = load_bundle(yaml_file)  # vue absente ou invalide : refus motivé
+        resolved = resolve(bundle.template)
+    except TemplateViewError as e:
+        raise HTTPException(status_code=422, detail=view_error_detail(e)) from e
     except Exception as e:  # YAML illisible / héritage incohérent → 422 explicite
         raise HTTPException(status_code=422, detail=f"template non résolvable : {e}") from e
 
-    payload = {
-        "template": tpl.template,
-        "label": tpl.label,
-        "version": tpl.version,
-        # Sans elle, l'export perd silencieusement la condition d'importabilité
-        # du template : celui qui le relit ne saurait pas ce qu'il lui manque.
-        "requires": tpl.requires,
-        "functional_types": [r.model_dump(mode="json") for r in resolved],
-    }
-    body = json.dumps(payload, ensure_ascii=False, indent=2)
+    body = json.dumps(export_payload(bundle, resolved), ensure_ascii=False, indent=2)
     return Response(
         content=body,
         media_type="application/json",
-        headers={"Content-Disposition": f'attachment; filename="{tpl.template}.json"'},
+        headers={"Content-Disposition": f'attachment; filename="{bundle.template.template}.json"'},
     )
 
 
@@ -443,60 +419,17 @@ async def create_template_from_upload(
     """Installe un nouveau template global depuis un payload YAML uploadé.
 
     Le payload est le modèle NATIF (héritage non résolu, tel qu'il vit dans un
-    repo source). Il est validé, puis résolu pour vérifier la cohérence de
-    l'héritage, puis persisté dans le répertoire des templates globaux — il
-    devient dès lors importable comme les autres (list_templates, galerie,
-    import_template). Création seule : si un template porte déjà ce slug, le
-    mettre à jour via PUT /templates/{slug}/yaml (409 sinon).
+    repo source), avec `views` = {slug: YAML} s'il cite des vues de liste. Tout est
+    validé (YAML, slug, héritage, vues) AVANT d'écrire dans le répertoire des
+    templates globaux — il devient dès lors importable comme les autres
+    (list_templates, galerie, import_template). Création seule : si un template
+    porte déjà ce slug, le mettre à jour via PUT /templates/{slug}/yaml (409 sinon).
     """
-    try:
-        raw = yaml.safe_load(body.yaml_content)
-        tpl = Template.model_validate(raw)
-    except Exception as e:
-        raise HTTPException(status_code=422, detail=f"YAML invalide : {e}") from e
-    if not _SLUG_RE.match(tpl.template):
-        raise HTTPException(
-            status_code=422,
-            detail="slug de template invalide : minuscules, chiffres, tirets, 2-80 chars",
+    with library_errors():
+        done = await asyncio.to_thread(
+            library_ops.create_template, _TEMPLATES_DIR, body.yaml_content, body.views
         )
-    try:
-        resolved = resolve(tpl)
-    except Exception as e:
-        raise HTTPException(status_code=422, detail=f"héritage non résolvable : {e}") from e
-
-    # Création uniquement : ni un template de même slug (repéré par contenu), ni un
-    # fichier de même nom ne doivent être écrasés en douce par un upload.
-    for existing in _TEMPLATES_DIR.glob("*.yaml"):
-        try:
-            other = Template.model_validate(yaml.safe_load(existing.read_text()))
-        except Exception:
-            continue
-        if other.template == tpl.template:
-            raise HTTPException(
-                status_code=409,
-                detail=(
-                    f"un template '{tpl.template}' est déjà installé ; "
-                    "utiliser PUT /templates/{slug}/yaml pour le mettre à jour"
-                ),
-            )
-
-    yaml_file = _TEMPLATES_DIR / f"{tpl.template}.yaml"
-    if yaml_file.exists():
-        raise HTTPException(
-            status_code=409,
-            detail=f"un fichier de template '{yaml_file.name}' existe déjà",
-        )
-    _TEMPLATES_DIR.mkdir(parents=True, exist_ok=True)
-    yaml_file.write_text(body.yaml_content)
-    log.info("template_installed_from_upload", template=tpl.template, version=tpl.version)
-    return TemplateInfo(
-        template=tpl.template,
-        label=tpl.label,
-        version=tpl.version,
-        path=yaml_file.name,
-        concrete_types=len(resolved),
-        type_slugs=[r.slug for r in resolved],
-    )
+    return template_info(done.template, done.resolved, done.path.name)
 
 
 @router.put("/templates/{template_slug}/yaml", response_model=TemplateInfo)
@@ -505,34 +438,17 @@ async def update_template_yaml(
     body: TemplateYamlBody,
     _: None = _Auth,
 ) -> TemplateInfo:
-    try:
-        raw = yaml.safe_load(body.yaml_content)
-        tpl = Template.model_validate(raw)
-    except Exception as e:
-        raise HTTPException(status_code=422, detail=f"YAML invalide : {e}") from e
-    if tpl.template != template_slug:
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                f"le slug dans le YAML ({tpl.template!r}) "
-                f"doit correspondre à celui de l'URL ({template_slug!r})"
-            ),
+    """Remplace un template installé. `views` absente : les fichiers de vues
+    restent tels quels ; présente : le dossier de vues devient exactement elle."""
+    with library_errors():
+        done = await asyncio.to_thread(
+            library_ops.update_template,
+            _TEMPLATES_DIR,
+            template_slug,
+            body.yaml_content,
+            body.views,
         )
-    yaml_file = _find_template_file(template_slug)
-    try:
-        resolved = resolve(tpl)
-    except Exception as e:
-        raise HTTPException(status_code=422, detail=f"héritage non résolvable : {e}") from e
-    yaml_file.write_text(body.yaml_content)
-    log.info("template_updated", template=template_slug, version=tpl.version)
-    return TemplateInfo(
-        template=tpl.template,
-        label=tpl.label,
-        version=tpl.version,
-        path=yaml_file.name,
-        concrete_types=len(resolved),
-        type_slugs=[r.slug for r in resolved],
-    )
+    return template_info(done.template, done.resolved, done.path.name)
 
 
 @router.delete("/templates/{template_slug}", status_code=204)
@@ -560,7 +476,8 @@ async def delete_template(
                 "blocks": blocks,
             },
         )
-    yaml_file.unlink()
+    # Le dossier de vues part avec le template (T5) : jamais l'un sans l'autre.
+    await asyncio.to_thread(delete_template_files, yaml_file, template_slug)
     log.info("template_deleted", template=template_slug)
 
 

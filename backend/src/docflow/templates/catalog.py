@@ -22,14 +22,22 @@ log = structlog.get_logger(__name__)
 TEMPLATES_DIR = pathlib.Path(__file__).parent.parent.parent.parent / "templates"
 
 
-def iter_templates() -> Iterator[tuple[pathlib.Path, Template]]:
-    """Chaque template lisible et valide du répertoire global, avec son fichier.
+class TemplateNotFoundError(ValueError):
+    """Aucun template de ce slug dans la bibliothèque (→ 404)."""
 
-    Un fichier illisible ou invalide est ignoré (journalisé) : un template cassé
-    ne doit pas masquer les autres."""
-    if not TEMPLATES_DIR.exists():
+
+def iter_templates(
+    directory: pathlib.Path | None = None,
+) -> Iterator[tuple[pathlib.Path, Template]]:
+    """Chaque template lisible et valide du répertoire, avec son fichier.
+
+    `directory` : bibliothèque à lire, le répertoire global par défaut (le routeur
+    REST passe la sienne). Un fichier illisible ou invalide est ignoré
+    (journalisé) : un template cassé ne doit pas masquer les autres."""
+    library = TEMPLATES_DIR if directory is None else directory
+    if not library.exists():
         return
-    for yaml_file in sorted(TEMPLATES_DIR.glob("*.yaml")):
+    for yaml_file in sorted(library.glob("*.yaml")):
         try:
             with yaml_file.open() as f:
                 tpl = Template.model_validate(yaml.safe_load(f))
@@ -39,12 +47,12 @@ def iter_templates() -> Iterator[tuple[pathlib.Path, Template]]:
         yield yaml_file, tpl
 
 
-def find_template_file(template_slug: str) -> pathlib.Path:
-    """Fichier du template portant ce slug ; `ValueError` si aucun (→ 404)."""
-    for yaml_file, tpl in iter_templates():
+def find_template_file(template_slug: str, directory: pathlib.Path | None = None) -> pathlib.Path:
+    """Fichier du template portant ce slug ; `TemplateNotFoundError` si aucun (→ 404)."""
+    for yaml_file, tpl in iter_templates(directory):
         if tpl.template == template_slug:
             return yaml_file
-    raise ValueError(f"template '{template_slug}' introuvable")
+    raise TemplateNotFoundError(f"template '{template_slug}' introuvable")
 
 
 def find_template(template_slug: str) -> Template:
@@ -55,7 +63,7 @@ def find_template(template_slug: str) -> Template:
     for _, tpl in iter_templates():
         if tpl.template == template_slug:
             return tpl
-    raise ValueError(f"template '{template_slug}' introuvable")
+    raise TemplateNotFoundError(f"template '{template_slug}' introuvable")
 
 
 def find_bundle(template_slug: str) -> TemplateBundle:

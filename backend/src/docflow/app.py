@@ -59,6 +59,7 @@ from docflow.reactions.router import router as reactions_router
 from docflow.references.router import router as references_router
 from docflow.remote.router import router as remote_router
 from docflow.setup.router import router as setup_router
+from docflow.templates.files_router import router as template_files_router
 from docflow.templates.router import router as templates_router
 from docflow.types.router import router as types_router
 from docflow.vault.router import router as vault_router
@@ -194,6 +195,7 @@ _API = "/api"
 app.include_router(setup_router, prefix=_API)
 app.include_router(auth_router, prefix=_API)
 app.include_router(templates_router, prefix=_API)
+app.include_router(template_files_router, prefix=_API)
 app.include_router(users_router, prefix=_API)
 app.include_router(me_router, prefix=_API)
 app.include_router(me_prefs_router, prefix=_API)

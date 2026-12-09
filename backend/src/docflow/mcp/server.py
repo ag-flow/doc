@@ -540,7 +540,8 @@ _TOOLS: list[Tool] = [
         description=(
             "Retourne la liste des modèles (templates) globaux installés sur le serveur. "
             "Chaque entrée contient : template (slug stable), label, version, "
-            "type_slugs (liste des types fonctionnels définis par le template). "
+            "type_slugs (liste des types fonctionnels définis par le template), "
+            "list_views (slugs des vues de liste que le template dépose à l'import). "
             "Utiliser template_slug avec import_template ou create_block pour "
             "appliquer un modèle dans un workspace. "
             "Lecture seule — aucun effet de bord."
@@ -552,9 +553,12 @@ _TOOLS: list[Tool] = [
         description=(
             "Exporte la structure APLATIE d'un template global (héritage résolu) : "
             "chaque type concret porte toutes ses propriétés directement, avec son "
-            "parent hiérarchique. Retourne {template, label, version, functional_types} "
-            "où chaque type liste slug, label, parent et properties (slug, label, "
-            "type, required, default, allowed_values...). "
+            "parent hiérarchique. Retourne {template, label, version, requires, "
+            "list_views, views, functional_types} où chaque type liste slug, label, "
+            "parent et properties (slug, label, type, required, default, "
+            "allowed_values...) ; views = {slug_de_vue: YAML de la vue} pour chaque "
+            "vue de list_views. Erreur invalid (error_detail.file) si une vue citée "
+            "manque ou est invalide. "
             "Miroir de l'export REST — utile pour analyser un modèle ou le "
             "réintégrer dans un repo source (la reconstruction de l'héritage reste "
             "un travail d'interprétation). "
@@ -577,7 +581,9 @@ _TOOLS: list[Tool] = [
             "Retourne la définition YAML SOURCE d'un template global — le modèle "
             "natif, héritage NON résolu (types abstract, inherit, parent tels "
             "quels). Complément de export_template (qui, lui, aplatit l'héritage). "
-            "Retourne {template, yaml_content}. "
+            "Retourne {template, yaml_content, views} : views = {slug_de_vue: YAML de "
+            "la vue} pour chaque vue citée par list_views présente dans la "
+            "bibliothèque (fichiers <template>.views/<vue>.yaml). "
             "Lecture seule — aucun effet de bord."
         ),
         inputSchema={
@@ -915,7 +921,14 @@ _TOOLS: list[Tool] = [
                 "workspace_slug": {"type": "string", "description": "Slug du workspace"},
                 "block_slug": {"type": "string", "description": "Slug du bloc"},
                 "title": {"type": "string", "description": "Titre de la vue"},
-                "slug": {"type": "string", "description": "Slug optionnel (unique par bloc)"},
+                "slug": {
+                    "type": "string",
+                    "description": (
+                        "Slug optionnel : minuscules, chiffres et tirets, 2–80 car.,"
+                        " alphanumérique aux deux bouts ; unique parmi les documents"
+                        " racines du workspace (une vue en est un)"
+                    ),
+                },
                 "content": {
                     "type": "string",
                     "description": "Corps YAML de la vue (grammaire list-view)",
@@ -2322,43 +2335,42 @@ async def _list_templates() -> list[TextContent]:
                 "label": tpl.label,
                 "version": tpl.version,
                 "type_slugs": [r.slug for r in resolved],
+                "list_views": tpl.list_views,
             }
         )
     return _text(result)
 
 
 async def _export_template(template_slug: str) -> list[TextContent]:
-    """Export aplati (héritage résolu) d'un template global — miroir du REST."""
+    """Export aplati (héritage résolu) d'un template global et de ses vues — même
+    payload que le REST (`envelope.export_payload`)."""
     from docflow.templates import catalog
+    from docflow.templates.bundle import TemplateViewError
+    from docflow.templates.envelope import export_payload
     from docflow.templates.inheritance import resolve
 
     try:
-        tpl = catalog.find_template(template_slug)
-        resolved = resolve(tpl)
+        bundle = catalog.find_bundle(template_slug)
+        resolved = resolve(bundle.template)
+    except TemplateViewError as e:  # AVANT ValueError, dont elle hérite
+        return _text(errors.err(errors.INVALID, e, file=e.file, issues=e.issues))
     except ValueError as e:
         return _text(errors.err(errors.NOT_FOUND, e))
     except Exception as e:  # héritage incohérent → message explicite
         return _text(errors.err(errors.INVALID, f"template non résolvable : {e}"))
-
-    return _text(
-        {
-            "template": tpl.template,
-            "label": tpl.label,
-            "version": tpl.version,
-            "functional_types": [r.model_dump(mode="json") for r in resolved],
-        }
-    )
+    return _text(export_payload(bundle, resolved))
 
 
 async def _get_template_yaml(template_slug: str) -> list[TextContent]:
-    """Définition YAML source (héritage non résolu) d'un template global."""
+    """Définition YAML source (héritage non résolu) d'un template global et ses vues."""
     from docflow.templates import catalog
+    from docflow.templates.envelope import source_payload
 
     try:
         yaml_file = catalog.find_template_file(template_slug)
     except ValueError as e:
         return _text(errors.err(errors.NOT_FOUND, e))
-    return _text({"template": template_slug, "yaml_content": yaml_file.read_text()})
+    return _text(source_payload(yaml_file))
 
 
 async def _create_workspace(pool: asyncpg.Pool, args: dict[str, object]) -> list[TextContent]:

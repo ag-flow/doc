@@ -25,7 +25,7 @@ import yaml
 from docflow.codecs.list_view.validate import validate_structure
 from docflow.codecs.table_schema import yaml_io
 from docflow.db.helpers import validate_slug
-from docflow.templates.models import Template
+from docflow.templates.models import Template, validate_view_slug
 
 log = structlog.get_logger(__name__)
 
@@ -89,7 +89,7 @@ def view_fingerprint(content: str | None) -> str:
 def parse_view(template_slug: str, view_slug: str, content: str) -> TemplateView:
     """Valide la forme d'une vue et la rend déposable ; `TemplateViewError` sinon."""
     try:
-        validate_slug(view_slug, "slug de vue")
+        validate_view_slug(view_slug)
     except ValueError as exc:
         raise TemplateViewError(f"template '{template_slug}' : {exc}") from exc
     file = view_file(template_slug, view_slug)

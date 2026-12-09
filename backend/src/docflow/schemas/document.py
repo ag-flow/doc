@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-import re
 import uuid
 from datetime import datetime
 
 from pydantic import BaseModel, field_validator
 
-_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,78}[a-z0-9]$")
+from docflow.documents.slug import validate_document_slug
 
 
 class DocumentCreate(BaseModel):
@@ -32,12 +31,7 @@ class DocumentCreate(BaseModel):
     @field_validator("slug")
     @classmethod
     def check_slug(cls, v: str | None) -> str | None:
-        if v is not None and not _SLUG_RE.match(v):
-            raise ValueError(
-                "slug invalide : minuscules, chiffres et tirets, 2–80 chars, "
-                "commence et finit par un alphanumérique"
-            )
-        return v
+        return None if v is None else validate_document_slug(v)
 
 
 class DocumentCreateInBlock(BaseModel):
@@ -55,12 +49,7 @@ class DocumentCreateInBlock(BaseModel):
     @field_validator("slug")
     @classmethod
     def check_slug(cls, v: str) -> str:
-        if not _SLUG_RE.match(v):
-            raise ValueError(
-                "slug invalide : minuscules, chiffres et tirets, 2–80 chars, "
-                "commence et finit par un alphanumérique"
-            )
-        return v
+        return validate_document_slug(v)
 
 
 class DocumentUpdate(BaseModel):
@@ -82,12 +71,7 @@ class DocumentUpdate(BaseModel):
     @field_validator("slug")
     @classmethod
     def check_slug(cls, v: str | None) -> str | None:
-        if v is not None and not _SLUG_RE.match(v):
-            raise ValueError(
-                "slug invalide : minuscules, chiffres et tirets, 2–80 chars, "
-                "commence et finit par un alphanumérique"
-            )
-        return v
+        return None if v is None else validate_document_slug(v)
 
 
 class DocumentOut(BaseModel):
