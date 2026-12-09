@@ -27,8 +27,6 @@ from docflow.templates.models import (
 )
 from docflow.workspaces import service as ws_svc
 
-TEMPLATES_DIR = pathlib.Path(__file__).parent.parent.parent / "templates"
-
 
 class _FakeRequest:
     """Substitut minimal de `Request` : ce que lisent `import_template` et
@@ -148,8 +146,8 @@ def test_resolve_unknown_inherit_raises() -> None:
         resolve(tpl)
 
 
-def test_agile_basic_has_7_concrete_types() -> None:
-    tpl = _load(TEMPLATES_DIR / "agile-basic.yaml")
+def test_agile_basic_has_7_concrete_types(template_fixtures_dir: pathlib.Path) -> None:
+    tpl = _load(template_fixtures_dir / "agile-basic.yaml")
     resolved = resolve(tpl)
     slugs = {r.slug for r in resolved}
     assert "base_statusable" not in slugs
@@ -157,15 +155,15 @@ def test_agile_basic_has_7_concrete_types() -> None:
     assert {"personne", "epic", "feature", "story", "atdd", "bug", "enabler"} == slugs
 
 
-def test_agile_basic_story_atdd_parent_is_feature() -> None:
-    tpl = _load(TEMPLATES_DIR / "agile-basic.yaml")
+def test_agile_basic_story_atdd_parent_is_feature(template_fixtures_dir: pathlib.Path) -> None:
+    tpl = _load(template_fixtures_dir / "agile-basic.yaml")
     by_slug = {td.slug: td for td in tpl.functional_types}
     assert by_slug["story"].parent == "feature"
     assert by_slug["atdd"].parent == "feature"
 
 
-def test_agile_basic_epic_feature_statut_overridden() -> None:
-    tpl = _load(TEMPLATES_DIR / "agile-basic.yaml")
+def test_agile_basic_epic_feature_statut_overridden(template_fixtures_dir: pathlib.Path) -> None:
+    tpl = _load(template_fixtures_dir / "agile-basic.yaml")
     resolved = resolve(tpl)
     by_slug = {r.slug: r for r in resolved}
 
@@ -181,10 +179,12 @@ def test_agile_basic_epic_feature_statut_overridden() -> None:
 # ── Import (nécessite DB) ────────────────────────────────────────────────────
 
 
-async def test_import_fresh_workspace(db_pool: asyncpg.Pool) -> None:
+async def test_import_fresh_workspace(
+    db_pool: asyncpg.Pool, template_fixtures_dir: pathlib.Path
+) -> None:
     await ws_svc.create_workspace(db_pool, WorkspaceCreate(slug="tpl-test", label="Tpl Test"), None)
     try:
-        tpl = _load(TEMPLATES_DIR / "agile-basic.yaml")
+        tpl = _load(template_fixtures_dir / "agile-basic.yaml")
         report = await run_import(db_pool, "tpl-test", tpl)
         assert report.applied
         assert not report.no_op
@@ -205,11 +205,13 @@ async def test_import_fresh_workspace(db_pool: asyncpg.Pool) -> None:
         await db_pool.execute("DELETE FROM workspace WHERE slug = $1", "tpl-test")
 
 
-async def test_import_allowed_values_populated(db_pool: asyncpg.Pool) -> None:
+async def test_import_allowed_values_populated(
+    db_pool: asyncpg.Pool, template_fixtures_dir: pathlib.Path
+) -> None:
     """Régression : les allowed_values d'une prop restricted_list doivent être insérées."""
     await ws_svc.create_workspace(db_pool, WorkspaceCreate(slug="tpl-av", label="AV Test"), None)
     try:
-        tpl = _load(TEMPLATES_DIR / "agile-basic.yaml")
+        tpl = _load(template_fixtures_dir / "agile-basic.yaml")
         await run_import(db_pool, "tpl-av", tpl)
 
         async with db_pool.acquire() as conn:
@@ -243,10 +245,12 @@ async def test_import_allowed_values_populated(db_pool: asyncpg.Pool) -> None:
         await db_pool.execute("DELETE FROM workspace WHERE slug = $1", "tpl-av")
 
 
-async def test_import_same_version_noop(db_pool: asyncpg.Pool) -> None:
+async def test_import_same_version_noop(
+    db_pool: asyncpg.Pool, template_fixtures_dir: pathlib.Path
+) -> None:
     await ws_svc.create_workspace(db_pool, WorkspaceCreate(slug="tpl-noop", label="Tpl Noop"), None)
     try:
-        tpl = _load(TEMPLATES_DIR / "agile-basic.yaml")
+        tpl = _load(template_fixtures_dir / "agile-basic.yaml")
         await run_import(db_pool, "tpl-noop", tpl)
 
         async with db_pool.acquire() as conn:
@@ -278,16 +282,18 @@ async def test_import_same_version_noop(db_pool: asyncpg.Pool) -> None:
         await db_pool.execute("DELETE FROM workspace WHERE slug = $1", "tpl-noop")
 
 
-async def test_import_version_upgrade_additive(db_pool: asyncpg.Pool) -> None:
+async def test_import_version_upgrade_additive(
+    db_pool: asyncpg.Pool, template_fixtures_dir: pathlib.Path
+) -> None:
     await ws_svc.create_workspace(
         db_pool, WorkspaceCreate(slug="tpl-upgrade", label="Upgrade"), None
     )
     try:
-        tpl_v1 = _load(TEMPLATES_DIR / "agile-basic.yaml")
+        tpl_v1 = _load(template_fixtures_dir / "agile-basic.yaml")
         await run_import(db_pool, "tpl-upgrade", tpl_v1)
 
         # v2 : ajoute une propriété sur 'epic'
-        raw = yaml.safe_load((TEMPLATES_DIR / "agile-basic.yaml").read_text())
+        raw = yaml.safe_load((template_fixtures_dir / "agile-basic.yaml").read_text())
         raw["version"] = tpl_v1.version + 1
         for td in raw["functional_types"]:
             if td["slug"] == "epic":
@@ -317,13 +323,15 @@ async def test_import_version_upgrade_additive(db_pool: asyncpg.Pool) -> None:
         await db_pool.execute("DELETE FROM workspace WHERE slug = $1", "tpl-upgrade")
 
 
-async def test_import_version_downgrade_rejected(db_pool: asyncpg.Pool) -> None:
+async def test_import_version_downgrade_rejected(
+    db_pool: asyncpg.Pool, template_fixtures_dir: pathlib.Path
+) -> None:
     await ws_svc.create_workspace(db_pool, WorkspaceCreate(slug="tpl-down", label="Down"), None)
     try:
-        tpl = _load(TEMPLATES_DIR / "agile-basic.yaml")
+        tpl = _load(template_fixtures_dir / "agile-basic.yaml")
         await run_import(db_pool, "tpl-down", tpl)
 
-        raw = yaml.safe_load((TEMPLATES_DIR / "agile-basic.yaml").read_text())
+        raw = yaml.safe_load((template_fixtures_dir / "agile-basic.yaml").read_text())
         raw["version"] = 0
         tpl_v0 = Template.model_validate(raw)
         with pytest.raises(VersionConflictError):
@@ -332,16 +340,18 @@ async def test_import_version_downgrade_rejected(db_pool: asyncpg.Pool) -> None:
         await db_pool.execute("DELETE FROM workspace WHERE slug = $1", "tpl-down")
 
 
-async def test_import_conflict_blocks_all_writes(db_pool: asyncpg.Pool) -> None:
+async def test_import_conflict_blocks_all_writes(
+    db_pool: asyncpg.Pool, template_fixtures_dir: pathlib.Path
+) -> None:
     await ws_svc.create_workspace(
         db_pool, WorkspaceCreate(slug="tpl-conflict", label="Conflict"), None
     )
     try:
-        tpl_v1 = _load(TEMPLATES_DIR / "agile-basic.yaml")
+        tpl_v1 = _load(template_fixtures_dir / "agile-basic.yaml")
         await run_import(db_pool, "tpl-conflict", tpl_v1)
 
         # v2 : change le TYPE d'une propriété (conflit structurel)
-        raw = yaml.safe_load((TEMPLATES_DIR / "agile-basic.yaml").read_text())
+        raw = yaml.safe_load((template_fixtures_dir / "agile-basic.yaml").read_text())
         raw["version"] = tpl_v1.version + 1
         for td in raw["functional_types"]:
             if td["slug"] == "story":
@@ -369,10 +379,12 @@ async def test_import_conflict_blocks_all_writes(db_pool: asyncpg.Pool) -> None:
         await db_pool.execute("DELETE FROM workspace WHERE slug = $1", "tpl-conflict")
 
 
-async def test_import_dry_run_no_write(db_pool: asyncpg.Pool) -> None:
+async def test_import_dry_run_no_write(
+    db_pool: asyncpg.Pool, template_fixtures_dir: pathlib.Path
+) -> None:
     await ws_svc.create_workspace(db_pool, WorkspaceCreate(slug="tpl-dry", label="Dry"), None)
     try:
-        tpl = _load(TEMPLATES_DIR / "agile-basic.yaml")
+        tpl = _load(template_fixtures_dir / "agile-basic.yaml")
         report = await run_import(db_pool, "tpl-dry", tpl, dry_run=True)
         assert report.dry_run
         assert not report.applied

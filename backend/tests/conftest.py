@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import pathlib
 import uuid
 from collections.abc import AsyncIterator, Iterator
 
@@ -142,6 +143,17 @@ def _session_cookie_insecure(monkeypatch: pytest.MonkeyPatch) -> None:
     et l'auth par session échouerait. On force donc secure=false en test (comme
     dev-deploy.sh le fait pour la machine de test http)."""
     monkeypatch.setenv("SESSION_COOKIE_SECURE", "false")
+
+
+@pytest.fixture(scope="session")
+def template_fixtures_dir() -> pathlib.Path:
+    """Dossier des templates de test, figés dans le dépôt.
+
+    Les templates de l'application viennent d'une galerie distante qui évolue
+    indépendamment des tests : ceux-ci lisent une copie versionnée d'`agile-basic`
+    v2, la version contre laquelle leurs assertions sont écrites.
+    """
+    return pathlib.Path(__file__).parent / "fixtures" / "templates"
 
 
 @pytest.fixture()

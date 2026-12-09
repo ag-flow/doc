@@ -61,9 +61,8 @@ def test_load_templates_dossier_inexistant(tmp_path: pathlib.Path) -> None:
     assert result == []
 
 
-def test_load_agile_basic_résumé() -> None:
-    templates_dir = pathlib.Path(__file__).parent.parent.parent / "templates"
-    result = load_templates(templates_dir)
+def test_load_agile_basic_résumé(template_fixtures_dir: pathlib.Path) -> None:
+    result = load_templates(template_fixtures_dir)
     info = next(t for t in result if t.template == "agile-basic")
     assert info.version == 2
     assert info.concrete_types == 7
