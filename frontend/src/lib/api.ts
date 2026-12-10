@@ -671,6 +671,8 @@ export interface ListViewOut {
 export interface ListViewColumn {
   slug: string
   label: string
+  /** Type de la propriété (`restricted_list`, `date`…) : place et dessin de la colonne. */
+  type: string
 }
 
 /** Objet affiché par une vue, avec ses enfants du niveau suivant (déjà triés). */

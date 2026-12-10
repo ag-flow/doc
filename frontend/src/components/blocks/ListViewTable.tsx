@@ -37,6 +37,7 @@ import {
   DEFAULT_LIST_VIEW_SORT,
   TITLE_SORT,
   nextListViewSort,
+  splitListViewColumns,
   toggleListViewTag,
   visibleListViewLines,
   type ListViewSort,
@@ -149,6 +150,8 @@ export function ListViewTable({ ws, block, viewId, types, onReset }: Props) {
 
   // Les cases ne servent qu'à l'action en masse, qui passe par les tags.
   const selectable = first.filters.length > 0
+  // Type et listes fermées (statut…) avant le titre ; le reste après.
+  const { lead, rest } = splitListViewColumns(first.columns)
 
   function onTag(index: number, slug: string) {
     const filter = first?.filters.find((f) => f.index === index)
@@ -221,9 +224,10 @@ export function ListViewTable({ ws, block, viewId, types, onReset }: Props) {
             <thead>
               <tr>
                 {selectable && <th className="w-8" aria-label={t('listViews.bulk.checkColumn')} />}
-                {header(TITLE_SORT, t('listViews.titleColumn'))}
                 <th>{t('listViews.typeColumn')}</th>
-                {first.columns.map((c) => header(c.slug, c.label))}
+                {lead.map((c) => header(c.slug, c.label))}
+                {header(TITLE_SORT, t('listViews.titleColumn'))}
+                {rest.map((c) => header(c.slug, c.label))}
                 <th />
               </tr>
             </thead>

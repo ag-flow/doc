@@ -46,8 +46,8 @@ JOIN document_version dv
 WHERE d.doc_technical_key = $1 AND d.data_block_ref = $2 AND d.is_list_view
 """
 
-_SELECT_LABELS = """
-SELECT ft.slug AS type_slug, pd.slug AS prop_slug, pd.label
+_SELECT_DEFS = """
+SELECT ft.slug AS type_slug, pd.slug AS prop_slug, pd.label, pd.type
 FROM properties_defs pd
 JOIN functional_type ft ON ft.id = pd.functional_type_ref
 WHERE ft.workspace_technical_key = $1
@@ -63,18 +63,22 @@ def _visible_types(levels: list[dict[str, Any]]) -> set[str] | None:
     return {slug for level in levels for slug in level["in"]}
 
 
-def view_columns(view: dict[str, Any], labels: dict[tuple[str, str], str]) -> list[ListViewColumn]:
+def view_columns(
+    view: dict[str, Any], defs: dict[tuple[str, str], tuple[str, str]]
+) -> list[ListViewColumn]:
     """Colonnes de la grille, dans l'ordre où la vue les déclare. Une colonne déjà
-    vue (même slug) n'est pas répétée ; son libellé est celui du premier type qui
-    la déclare."""
+    vue (même slug) n'est pas répétée ; son libellé et son type de propriété sont
+    ceux du premier type qui la déclare (`defs` : (type, propriété) → (libellé, type))."""
     visible = _visible_types(view["levels"])
-    columns: dict[str, str] = {}
+    columns: dict[str, ListViewColumn] = {}
     for type_slug, props in (view.get("columns") or {}).items():
         if visible is not None and type_slug not in visible:
             continue
         for prop in props or []:
-            columns.setdefault(prop, labels.get((type_slug, prop), prop))
-    return [ListViewColumn(slug=slug, label=label) for slug, label in columns.items()]
+            if prop not in columns:
+                label, prop_type = defs.get((type_slug, prop), (prop, "text"))
+                columns[prop] = ListViewColumn(slug=prop, label=label, type=prop_type)
+    return list(columns.values())
 
 
 def _check_sort(sort: str, columns: list[ListViewColumn]) -> None:
@@ -171,11 +175,11 @@ async def render_view(
         wk = await require_workspace(conn, ws_slug)
         block_id = await _resolve_block(conn, wk, block_slug)
         view = await load_view(conn, ws_slug, block_id, view_id)
-        labels = {
-            (r["type_slug"], r["prop_slug"]): r["label"]
-            for r in await conn.fetch(_SELECT_LABELS, wk)
+        defs = {
+            (r["type_slug"], r["prop_slug"]): (r["label"], r["type"])
+            for r in await conn.fetch(_SELECT_DEFS, wk)
         }
-        columns = view_columns(view, labels)
+        columns = view_columns(view, defs)
         _check_sort(sort, columns)
         active = render_filters.parse_active(active_filters or [], view)
         shown, applied = await render_filters.load_filters(conn, wk, view, active)

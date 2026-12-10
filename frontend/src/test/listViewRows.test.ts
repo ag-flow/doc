@@ -5,6 +5,7 @@ import {
   listViewCell,
   listViewIds,
   nextListViewSort,
+  splitListViewColumns,
   toggleListViewCheck,
   visibleListViewLines,
 } from '../lib/listViewRows'
@@ -84,5 +85,19 @@ describe('cases de l’action en masse', () => {
     const [t1, t2] = tree[0].children
     const both = toggleListViewCheck(toggleListViewCheck(new Set(), t1), t2)
     expect(both.has('L1')).toBe(false)
+  })
+})
+
+describe('splitListViewColumns', () => {
+  it('met les listes fermées en tête, sans changer l’ordre de la vue dans chaque groupe', () => {
+    const cols = [
+      { slug: 'echeance', label: 'Échéance', type: 'date' },
+      { slug: 'statut', label: 'Statut', type: 'restricted_list' },
+      { slug: 'estimation', label: 'Estimation', type: 'int' },
+      { slug: 'priorite', label: 'Priorité', type: 'restricted_list' },
+    ]
+    const { lead, rest } = splitListViewColumns(cols)
+    expect(lead.map((c) => c.slug)).toEqual(['statut', 'priorite'])
+    expect(rest.map((c) => c.slug)).toEqual(['echeance', 'estimation'])
   })
 })

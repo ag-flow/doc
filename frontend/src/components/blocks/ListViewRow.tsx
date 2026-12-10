@@ -1,14 +1,15 @@
 /**
- * Une ligne d'une vue de liste (épic Vues de liste, T2) : case à cocher de
- * l'action en masse (T4), titre indenté selon le niveau, chevron de repli, type,
- * cellules de la vue (éditables en place pour les types qui portent la
- * propriété), lien d'ouverture.
+ * Une ligne d'une vue de liste (épic Vues de liste, T2), de gauche à droite :
+ * case à cocher de l'action en masse (T4), type, colonnes de listes fermées
+ * (statut…), titre indenté selon le niveau avec son chevron de repli, autres
+ * colonnes de la vue, lien d'ouverture. Les cellules s'éditent en place pour les
+ * types qui portent la propriété.
  */
 
 import { useTranslation } from 'react-i18next'
 import { ArrowSquareOut } from '@phosphor-icons/react'
 import type { ListViewColumn, ListViewItem, PropertyDefRich } from '../../lib/api'
-import { listViewCell, type ListViewLine } from '../../lib/listViewRows'
+import { listViewCell, splitListViewColumns, type ListViewLine } from '../../lib/listViewRows'
 import { InlinePropertyCell } from '../InlinePropertyCell'
 
 /** Type d'objet → libellé et définitions de propriétés (pour l'édition en place). */
@@ -47,6 +48,32 @@ export function ListViewRow({
   const { t } = useTranslation()
   const { item, depth } = line
   const type = item.functional_type_slug ? typeIndex.get(item.functional_type_slug) : undefined
+  const { lead, rest } = splitListViewColumns(columns)
+
+  const cell = (c: ListViewColumn) => {
+    // La colonne n'a de sens que pour les types qui portent la propriété :
+    // ailleurs la cellule reste vide, sans contrôle d'édition.
+    const def = type?.props.get(c.slug)
+    const pv = listViewCell(item, c.slug)
+    return (
+      <td key={c.slug} data-testid={`lv-cell-${item.id}-${c.slug}`}>
+        {def && (
+          <InlinePropertyCell
+            ws={ws}
+            docId={item.id}
+            propSlug={c.slug}
+            propType={def.type}
+            value={pv?.value ?? null}
+            allowedSlug={pv?.allowed_value_slug ?? null}
+            allowedValues={def.allowed_values}
+            editable={!def.behavior}
+            onSaved={onSaved}
+          />
+        )}
+      </td>
+    )
+  }
+
   return (
     <tr className="cursor-pointer" onClick={() => onOpen(item.id)} data-testid={`lv-row-${item.id}`}>
       {selectable && (
@@ -61,6 +88,10 @@ export function ListViewRow({
           />
         </td>
       )}
+      <td className="whitespace-nowrap">
+        <span className="text-xs text-ink/[0.55]">{type?.label ?? item.functional_type_slug ?? '—'}</span>
+      </td>
+      {lead.map(cell)}
       <td>
         <div className="flex items-center gap-1" style={{ paddingLeft: `${depth * 16}px` }}>
           {item.children.length > 0 ? (
@@ -83,32 +114,7 @@ export function ListViewRow({
           <span className="text-sm font-medium">{item.title}</span>
         </div>
       </td>
-      <td>
-        <span className="text-xs text-ink/[0.55]">{type?.label ?? item.functional_type_slug ?? '—'}</span>
-      </td>
-      {columns.map((c) => {
-        // La colonne n'a de sens que pour les types qui portent la propriété :
-        // ailleurs la cellule reste vide, sans contrôle d'édition.
-        const def = type?.props.get(c.slug)
-        const pv = listViewCell(item, c.slug)
-        return (
-          <td key={c.slug} data-testid={`lv-cell-${item.id}-${c.slug}`}>
-            {def && (
-              <InlinePropertyCell
-                ws={ws}
-                docId={item.id}
-                propSlug={c.slug}
-                propType={def.type}
-                value={pv?.value ?? null}
-                allowedSlug={pv?.allowed_value_slug ?? null}
-                allowedValues={def.allowed_values}
-                editable={!def.behavior}
-                onSaved={onSaved}
-              />
-            )}
-          </td>
-        )
-      })}
+      {rest.map(cell)}
       <td>
         <div className="flex justify-end" onClick={(e) => e.stopPropagation()}>
           <a

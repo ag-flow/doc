@@ -60,7 +60,7 @@ function page(items: ListViewItem[], extra: Partial<ListViewRows> = {}): ListVie
   return {
     view_id: 'v1',
     name: 'Lots',
-    columns: [{ slug: 'statut', label: 'Statut' }],
+    columns: [{ slug: 'statut', label: 'Statut', type: 'restricted_list' }],
     sort: 'title',
     dir: 'asc',
     page: 1,
@@ -106,6 +106,24 @@ describe('ListViewTable', () => {
     expect(listViewsApi.rows).toHaveBeenCalledWith('ws', 'blk', 'v1', {
       page: 1, pageSize: 50, sort: 'title', dir: 'asc', tags: {},
     })
+  })
+
+  it('type et listes fermées avant le titre, les autres colonnes après', async () => {
+    vi.mocked(listViewsApi.rows).mockResolvedValue(
+      page(TREE, {
+        columns: [
+          { slug: 'echeance', label: 'Échéance', type: 'date' },
+          { slug: 'statut', label: 'Statut', type: 'restricted_list' },
+        ],
+      }),
+    )
+    renderTable()
+    await screen.findByTestId('lv-row-L-A1')
+    const heads = screen.getAllByRole('columnheader').map((th) => th.textContent)
+    expect(heads).toEqual(['Type', 'Statut', 'Titre', 'Échéance', ''])
+    const cells = Array.from(screen.getByTestId('lv-row-T-x').children).map((td) => td.getAttribute('data-testid'))
+    expect(cells.slice(1, 3)).toEqual(['lv-cell-T-x-statut', null])
+    expect(cells[3]).toBe('lv-cell-T-x-echeance')
   })
 
   it('une colonne que le type ne porte pas reste vide', async () => {

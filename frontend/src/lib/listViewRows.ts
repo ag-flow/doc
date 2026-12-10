@@ -10,7 +10,13 @@
  * coche donc jamais par son parent.
  */
 
-import type { ListViewActiveTags, ListViewItem, ListViewSortDir, PropertyValueBrief } from './api'
+import type {
+  ListViewActiveTags,
+  ListViewColumn,
+  ListViewItem,
+  ListViewSortDir,
+  PropertyValueBrief,
+} from './api'
 
 /** Clé de tri du titre ; toute autre clé est le slug d'une colonne de la vue. */
 export const TITLE_SORT = 'title'
@@ -100,4 +106,18 @@ export function toggleListViewCheck(checked: ReadonlySet<string>, item: ListView
     else next.delete(id)
   }
   return next
+}
+
+/** Colonnes de tête (listes fermées : statut, priorité…) et colonnes de fin.
+ *  Les premières s'affichent avant le titre, juste après le type : une valeur
+ *  courte, qu'on lit d'un coup d'œil. Ordre de la vue gardé dans chaque groupe ;
+ *  décidé sur le type de la propriété, jamais sur un slug. */
+export function splitListViewColumns(columns: ListViewColumn[]): {
+  lead: ListViewColumn[]
+  rest: ListViewColumn[]
+} {
+  return {
+    lead: columns.filter((c) => c.type === 'restricted_list'),
+    rest: columns.filter((c) => c.type !== 'restricted_list'),
+  }
 }

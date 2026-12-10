@@ -20,12 +20,19 @@ interface Props {
   onSaved: () => void
 }
 
+/** Valeur d'une liste fermée : pastille neutre et point de couleur, comme dans
+ *  le panneau d'un document. La couleur repère sans crier : jamais en aplat. */
 function Pill({ label, color }: { label: string; color: string | null }) {
   return (
-    <span
-      className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
-      style={color ? { backgroundColor: color, color: '#fff' } : { backgroundColor: '#e5e7eb', color: '#374151' }}
-    >
+    <span className="tag tag-neutral gap-1.5 whitespace-nowrap" data-testid="value-pill">
+      {color && (
+        <span
+          aria-hidden
+          className="inline-block h-2 w-2 shrink-0 rounded-full"
+          style={{ backgroundColor: color }}
+          data-testid="value-pill-dot"
+        />
+      )}
       {label}
     </span>
   )

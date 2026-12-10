@@ -163,6 +163,7 @@ Au-dessus de la table, la ligne **Vues de liste** :
 
 Dans une vue :
 
+- les colonnes se lisent de gauche à droite : case à cocher (si la vue a des filtres), type, colonnes à valeurs fixes comme le statut, titre, puis les autres colonnes ;
 - cliquer un en-tête trie : croissant, puis décroissant, puis retour au tri par titre. Les objets sans valeur restent en bas. Les enfants restent sous leur parent ;
 - le triangle devant un titre replie ou déplie ses enfants (tout est déplié à l'ouverture) ;
 - une valeur se modifie en cliquant dessus, comme dans la table par défaut ;

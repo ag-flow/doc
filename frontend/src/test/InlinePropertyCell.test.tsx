@@ -68,6 +68,14 @@ describe('InlinePropertyCell', () => {
     expect(screen.getByText('À faire')).toBeInTheDocument()
   })
 
+  it('la couleur de la valeur est un point discret, jamais un aplat sous le texte', () => {
+    renderCell()
+    const pill = screen.getByTestId('value-pill')
+    expect(pill.style.backgroundColor).toBe('')
+    expect(pill).toHaveClass('tag-neutral')
+    expect(screen.getByTestId('value-pill-dot').style.backgroundColor).toBe('rgb(153, 153, 153)')
+  })
+
   it('is not editable when editable=false (no edit control on click)', () => {
     renderCell({ editable: false })
     // Pas de bouton d'édition : le clic ne bascule pas en édition.

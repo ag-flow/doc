@@ -102,11 +102,11 @@ async def test_deux_colonnes_de_meme_slug_n_en_font_qu_une(db_pool: asyncpg.Pool
         "columns:\n  projet: [echeance, priorite]\n  lot: [statut, echeance]\n",
     )
     out = await rows(db_pool, view)
-    # Ordre de déclaration ; le libellé est celui du premier type qui la déclare.
-    assert [(c.slug, c.label) for c in out.columns] == [
-        ("echeance", "Échéance"),
-        ("priorite", "Priorité"),
-        ("statut", "Statut"),
+    # Ordre de déclaration ; libellé et type sont ceux du premier type qui la déclare.
+    assert [(c.slug, c.label, c.type) for c in out.columns] == [
+        ("echeance", "Échéance", "date"),
+        ("priorite", "Priorité", "int"),
+        ("statut", "Statut", "restricted_list"),
     ]
     alpha = out.items[0]
     assert cell(alpha, "echeance") == "2026-03-01"

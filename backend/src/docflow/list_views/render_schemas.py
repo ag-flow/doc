@@ -17,10 +17,14 @@ TITLE_SORT = "title"
 
 
 class ListViewColumn(BaseModel):
-    """Une colonne de la grille : une propriété, fusionnée par slug entre types."""
+    """Une colonne de la grille : une propriété, fusionnée par slug entre types.
+
+    `type` (type de la propriété : `restricted_list`, `date`…) laisse l'interface
+    placer et dessiner la colonne sans connaître aucun slug."""
 
     slug: str
     label: str
+    type: str
 
 
 class ListViewFilterValue(BaseModel):
