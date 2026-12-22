@@ -6,7 +6,12 @@ import '../lib/i18n'
 
 vi.mock('../lib/api', async () => {
   const actual = await vi.importActual<typeof import('../lib/api')>('../lib/api')
-  return { ...actual, listViewsApi: { list: vi.fn(), create: vi.fn(), rows: vi.fn() } }
+  return {
+    ...actual,
+    listViewsApi: { list: vi.fn(), create: vi.fn(), rows: vi.fn() },
+    // Aucun réglage retenu : la vue s'ouvre sans tag.
+    prefsApi: { get: vi.fn(async () => ({ value: null })), set: vi.fn(async () => ({ value: null })) },
+  }
 })
 
 import { listViewsApi, type ListViewFilter, type ListViewRows } from '../lib/api'

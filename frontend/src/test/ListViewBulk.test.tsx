@@ -9,6 +9,8 @@ vi.mock('../lib/api', async () => {
   return {
     ...actual,
     listViewsApi: { list: vi.fn(), create: vi.fn(), rows: vi.fn(), bulkSet: vi.fn() },
+    // Aucun réglage retenu : la vue s'ouvre sans tag.
+    prefsApi: { get: vi.fn(async () => ({ value: null })), set: vi.fn(async () => ({ value: null })) },
   }
 })
 
