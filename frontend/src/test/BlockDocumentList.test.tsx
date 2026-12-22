@@ -1528,7 +1528,12 @@ describe('BlockDocumentList — colonnes mémorisées par utilisateur et par blo
 
   it('l’état initial vide n’écrase JAMAIS la préférence avant hydratation', async () => {
     let resolveGet: (v: { key: string; value: null }) => void
-    vi.mocked(prefsApi.get).mockReturnValue(new Promise((r) => { resolveGet = r }))
+    // Seule la préférence des colonnes reste en vol : les autres ont répondu.
+    vi.mocked(prefsApi.get).mockImplementation((key) =>
+      key === 'doc-columns:ws:b1'
+        ? new Promise((r) => { resolveGet = r })
+        : Promise.resolve({ key, value: null }),
+    )
     renderList()
     await screen.findByText('Alpha')
     expect(prefsApi.set).not.toHaveBeenCalled()

@@ -31,6 +31,7 @@ import {
   type ViewOut,
 } from '../lib/api'
 import { useQuerySpecState } from '../hooks/useQuerySpecState'
+import { useLastListView } from '../hooks/useLastListView'
 import { readUrlState, writeUrlState } from '../lib/querySpecUrl'
 import { relativeDate } from '../lib/relativeDate'
 import { labelToSlug } from '../lib/slug'
@@ -233,8 +234,9 @@ export function BlockDocumentList() {
 
   const [treeMode, setTreeMode] = useState(true)
   // Vue de liste affichée à la place de la table par défaut (null : aucune).
-  // Dans l'URL (`vl`) : une vue se partage et survit au rechargement.
-  const [listView, setListView] = useState<string | null>(null)
+  // Dans l'URL (`vl`) : une vue se partage et survit au rechargement. Sans rien
+  // dans l'URL, la dernière vue choisie se rouvre.
+  const { listView, restoring, setFromUrl, select: selectListView } = useLastListView(ws ?? '', block ?? '')
   // Vide au départ ; peuplé par `computeDefaultExpanded` dès que l'arbre charge.
   const [expanded, setExpanded] = useState<ExpandedState>({})
   // Nœuds ayant déjà reçu leur état d'expansion par défaut, et bloc auquel ils
@@ -322,7 +324,8 @@ export function BlockDocumentList() {
     // source en navigateur, et la seule qui existe sous MemoryRouter (tests).
     const url = readUrlState(searchParams)
     setTreeMode(url.treeMode)
-    setListView(url.listView)
+    // URL nue (aucun réglage lisible) : elle ne décide pas de la vue.
+    setFromUrl(writeUrlState(url).toString() === '' ? undefined : url.listView)
     const hasQuery =
       url.spec.filters.length > 0 ||
       (url.spec.type_slugs?.length ?? 0) > 0 ||
@@ -347,7 +350,7 @@ export function BlockDocumentList() {
     // `searchParams` volontairement hors dépendances : l'hydratation est un
     // événement d'entrée de route, pas un abonnement aux changements d'URL.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ws, block, loadSpec, reset])
+  }, [ws, block, loadSpec, reset, setFromUrl])
 
   useEffect(() => {
     if (hydratedFor.current !== `${ws}/${block}`) return
@@ -422,7 +425,7 @@ export function BlockDocumentList() {
     queryFn: ({ pageParam }) =>
       docsApi.getBlockTree(ws!, block!, pageParam as number, pageSize, browseSortKey, browseSortDir),
     // Une vue de liste affichée remplace la table : inutile de la charger.
-    enabled: Boolean(ws && block) && mode === 'browse' && !listView,
+    enabled: Boolean(ws && block) && mode === 'browse' && !listView && !restoring,
     initialPageParam: 1,
     getNextPageParam: (last) => (last.has_next ? last.page + 1 : undefined),
     placeholderData: keepPreviousData,
@@ -534,7 +537,7 @@ export function BlockDocumentList() {
         page: pageParam as number,
         page_size: pageSize,
       }),
-    enabled: Boolean(ws && block) && mode === 'query' && !listView,
+    enabled: Boolean(ws && block) && mode === 'query' && !listView && !restoring,
     initialPageParam: 1,
     getNextPageParam: (last) => (last.has_next ? last.page + 1 : undefined),
     placeholderData: keepPreviousData,
@@ -881,7 +884,7 @@ export function BlockDocumentList() {
     void navigate(`/ws/${ws}/blocs/${block}/documents/${docId}`)
   }
 
-  if (isLoading) {
+  if (isLoading || restoring) {
     return (
       <div className="px-6 pt-11">
         <TableSkeleton rows={8} columns={4} />
@@ -992,18 +995,18 @@ export function BlockDocumentList() {
       )}
 
       {ws && block && (
-        <ListViewsPanel ws={ws} block={block} selected={listView} onSelect={setListView} />
+        <ListViewsPanel ws={ws} block={block} selected={listView} onSelect={selectListView} />
       )}
 
       {listView && ws && block ? (
-        // `key` : changer de vue repart de son tri par défaut, tout déplié.
+        // `key` : changer de vue repart des réglages retenus pour elle, tout déplié.
         <ListViewTable
           key={listView}
           ws={ws}
           block={block}
           viewId={listView}
           types={types}
-          onReset={() => setListView(null)}
+          onReset={() => selectListView(null)}
         />
       ) : (
       <>

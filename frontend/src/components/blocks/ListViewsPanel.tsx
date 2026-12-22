@@ -8,10 +8,11 @@
  * croisée.
  */
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { listViewsApi, type ListViewOut } from '../../lib/api'
+import { listViewsApi } from '../../lib/api'
+import { useListViews } from '../../hooks/useLastListView'
 
 // Squelette valide : un niveau sans `IN` (affiche tout), à compléter dans l'éditeur.
 const _SKELETON = 'name: Nouvelle vue\nlevels:\n  - {}\n'
@@ -29,12 +30,7 @@ export function ListViewsPanel({ ws, block, selected, onSelect }: Props) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
 
-  const { data: views = [] } = useQuery<ListViewOut[]>({
-    queryKey: ['list-views', ws, block],
-    queryFn: () => listViewsApi.list(ws, block),
-    enabled: Boolean(ws && block),
-    staleTime: 60_000,
-  })
+  const { data: views = [] } = useListViews(ws, block)
 
   function openViewDocument(id: string) {
     void navigate(`/ws/${ws}/blocs/${block}/documents/${id}`)
