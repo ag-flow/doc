@@ -349,8 +349,10 @@ export PORTAL_TOKEN="<login>:<code-TOTP>"      # jamais journalisé, jamais en a
 sudo -E ./dev-deploy.sh dev                    # -E : conserve l'environnement
 ```
 
-Best-effort et **fail-open** : sans `PORTAL_URL`/`PORTAL_TOKEN`, la déclaration
-est un no-op silencieux — docflow reste déployable hors de tout contexte portail.
+Best-effort et **fail-open** : sans `PORTAL_URL`/`PORTAL_TOKEN`/`EXPOSE_WORKSPACE`, la
+déclaration est sautée et la sortie nomme ce qui manque — docflow reste déployable
+hors de tout contexte portail. Si le portail la **refuse**, la sortie affiche
+« ÉCHEC de la déclaration » avec le code HTTP, et le déploiement continue.
 La déclaration est idempotente (rejouée à chaque déploiement).
 
 **Révoquer** un service devenu inutile (deux codes TOTP de pas différents si

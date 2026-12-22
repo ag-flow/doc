@@ -286,8 +286,9 @@ main() {
 #   PORTAL_TOKEN     code TOTP « <login>:<code> » (jamais journalisé, jamais argv)
 #   EXPOSE_WORKSPACE workspace propriétaire côté portail
 #   EXPOSE_SERVICE   nom du service (défaut : docflow)
-# Le script sous-jacent no-op sans PORTAL_TOKEN/PORTAL_URL et n'échoue jamais :
-# docflow reste déployable hors de tout contexte portail. docflow expose UNE
+# Le script sous-jacent no-op sans PORTAL_TOKEN/PORTAL_URL et sort à 1 si le portail
+# refuse ; ici l'échec est affiché, jamais bloquant : docflow reste déployable hors
+# de tout contexte portail. docflow expose UNE
 # origine (UI + API + MCP sous /api/mcp), page d'entrée `/` → pas de --path.
 declarer_exposition_portail() {
     # Le saut est légitime hors contexte portail, mais il ne doit PAS être muet :
