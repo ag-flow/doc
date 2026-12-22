@@ -44,6 +44,7 @@ import { ActiveFilterBar } from '../components/ActiveFilterBar'
 import { EmptyState, TableSkeleton } from '../components/ui/states'
 import { ReparentDialog } from '../components/ReparentDialog'
 import { AddDocumentDialog } from '../components/AddDocumentDialog'
+import { CopyReferenceButton } from '../components/CopyReferenceButton'
 import { DeleteBlocDialog } from '../components/DeleteBlocDialog'
 import { ListViewsPanel } from '../components/blocks/ListViewsPanel'
 import { ListViewTable } from '../components/blocks/ListViewTable'
@@ -830,6 +831,7 @@ export function BlockDocumentList() {
           : '+'
         return (
           <div className="flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
+            <CopyReferenceButton docId={docId} title={row.original.title} path={docPath} />
             <a
               href={docPath}
               target="_blank"

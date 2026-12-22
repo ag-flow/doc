@@ -2,7 +2,7 @@
  * Une ligne d'une vue de liste (épic Vues de liste, T2), de gauche à droite :
  * case à cocher de l'action en masse (T4), type, colonnes de listes fermées
  * (statut…), titre indenté selon le niveau avec son chevron de repli, autres
- * colonnes de la vue, lien d'ouverture. Les cellules s'éditent en place pour les
+ * colonnes de la vue, copie de la référence, lien d'ouverture. Les cellules s'éditent en place pour les
  * types qui portent la propriété.
  */
 
@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next'
 import { ArrowSquareOut } from '@phosphor-icons/react'
 import type { ListViewColumn, ListViewItem, PropertyDefRich } from '../../lib/api'
 import { listViewCell, splitListViewColumns, type ListViewLine } from '../../lib/listViewRows'
+import { CopyReferenceButton } from '../CopyReferenceButton'
 import { InlinePropertyCell } from '../InlinePropertyCell'
 
 /** Type d'objet → libellé et définitions de propriétés (pour l'édition en place). */
@@ -47,6 +48,7 @@ export function ListViewRow({
 }: RowProps) {
   const { t } = useTranslation()
   const { item, depth } = line
+  const docPath = `/ws/${ws}/blocs/${block}/documents/${item.id}`
   const type = item.functional_type_slug ? typeIndex.get(item.functional_type_slug) : undefined
   const { lead, rest } = splitListViewColumns(columns)
 
@@ -116,9 +118,10 @@ export function ListViewRow({
       </td>
       {rest.map(cell)}
       <td>
-        <div className="flex justify-end" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
+          <CopyReferenceButton docId={item.id} title={item.title} path={docPath} />
           <a
-            href={`/ws/${ws}/blocs/${block}/documents/${item.id}`}
+            href={docPath}
             target="_blank"
             rel="noopener noreferrer"
             className="text-ink/[0.4] hover:text-accent-700"

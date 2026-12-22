@@ -222,6 +222,8 @@ Une **vue de liste** montre les objets d'un bloc autrement que la table par déf
 
 Sur la page du bloc, le sélecteur **Vues de liste** affiche une vue à la place de la table par défaut ; **Vue par défaut** y revient ; **Modifier la vue** ouvre son document. La vue choisie est dans l'URL (`?vl=<id>`) : elle se partage et survit au rechargement.
 
+Chaque ligne, dans une vue comme dans la table par défaut, porte un bouton **Copier la référence** : le titre et le lien complet du document vont au presse-papier, sans l'ouvrir.
+
 Ce que montre une vue :
 
 - **Niveau 1** : les objets des types cités, où qu'ils soient dans le bloc. Sans `in` : tout le bloc à plat si la vue n'a qu'un niveau, ses racines si elle en a plusieurs.

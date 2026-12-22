@@ -125,6 +125,31 @@ describe('BlockDocumentList — vue de liste', () => {
   })
 })
 
+describe('BlockDocumentList — copier la référence d’un ticket', () => {
+  const writeText = vi.fn()
+  beforeEach(() => {
+    writeText.mockReset().mockResolvedValue(undefined)
+    Object.assign(navigator, { clipboard: { writeText } })
+  })
+
+  it.each([
+    ['vue de liste', `?vl=${VIEW_ID}`],
+    ['table par défaut', ''],
+  ])('%s : copie la référence sans ouvrir le ticket', async (_nom, search) => {
+    vi.mocked(docsApi.getBlockTree).mockResolvedValue({
+      block_slug: 'b1', page: 1, page_size: 25, total: 1, has_next: false,
+      roots: [{ id: 'l1', title: 'Lot 1', functional_type_slug: 'lot', type: 'md', properties: [], children: [] }],
+    } as never)
+    renderList(`/ws/ws/blocs/b1/documents${search}`)
+    fireEvent.click(await screen.findByTestId('copy-ref-l1'))
+    expect(writeText).toHaveBeenCalledWith(
+      `Lot 1 — ${window.location.origin}/ws/ws/blocs/b1/documents/l1`,
+    )
+    // Toujours sur la liste : la route du ticket n'existe pas ici, l'ouvrir viderait la page.
+    expect(screen.getByTestId('copy-ref-l1')).toBeInTheDocument()
+  })
+})
+
 describe('BlockDocumentList — dernière vue choisie', () => {
   const PREF = 'list-view-last:ws:b1'
 
