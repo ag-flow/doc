@@ -55,3 +55,12 @@ def test_update_document_reste_la_reference_du_meme_contrat() -> None:
 
     assert "désactivé" not in description
     assert "OBLIGATOIRE" in description
+
+
+def test_les_lectures_annoncent_la_version_que_l_ecriture_exige() -> None:
+    """La description renvoyait à l'échec pour apprendre la version : elle doit
+    désormais nommer l'outil qui la rend, et celui-ci doit l'annoncer."""
+    assert "list_property_values" in _expected_version_description("set_property_value")
+    for name in ("list_property_values", "get_property_value"):
+        tool = next(t for t in _TOOLS if t.name == name)
+        assert "expected_version" in str(tool.description)
