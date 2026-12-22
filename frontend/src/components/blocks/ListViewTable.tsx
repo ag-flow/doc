@@ -145,7 +145,10 @@ export function ListViewTable({ ws, block, viewId, types, onReset }: Props) {
     )
   }
 
-  if (!first) return <TableSkeleton rows={8} columns={4} />
+  // `ready` aussi : au retour sur une vue, les lignes sans filtre de la visite
+  // précédente sont encore en cache. Les montrer avant les réglages retenus ferait
+  // croire à leur perte, et un clic à cet instant les écraserait.
+  if (!ready || !first) return <TableSkeleton rows={8} columns={4} />
 
   // Les cases ne servent qu'à l'action en masse, qui passe par les tags.
   const { filters } = first

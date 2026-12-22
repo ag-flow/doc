@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import '../lib/i18n'
 
@@ -70,6 +70,8 @@ function renderList(url = '/ws/ws/blocs/b1/documents') {
               <>
                 <BlockDocumentList />
                 <Search />
+                <Link to="/ws/ws/blocs/b1/documents" data-testid="vers-b1" />
+                <Link to="/ws/autre/blocs/b1/documents" data-testid="vers-autre" />
               </>
             }
           />
@@ -179,5 +181,44 @@ describe('BlockDocumentList — dernière vue choisie', () => {
     vi.mocked(prefsApi.get).mockRejectedValue(new Error('réseau'))
     renderList()
     expect(await screen.findByTestId('docs-toolbar')).toBeInTheDocument()
+  })
+})
+
+describe('BlockDocumentList — aller sur un autre backlog et revenir', () => {
+  const AUTRE = '22222222-6a43-4f2e-9d55-0c1d2b3a4f5e'
+  const FILTRE = {
+    index: 0, type_slug: 'lot', type_label: 'Lot', property: 'statut', label: 'Statut',
+    values: [{ slug: 'fait', label: 'Fait', color: null }], active: [],
+  }
+
+  beforeEach(() => {
+    const store = new Map<string, unknown>()
+    vi.mocked(prefsApi.get).mockImplementation(async (key) => ({ key, value: (store.get(key) ?? null) as never }))
+    vi.mocked(prefsApi.set).mockImplementation(async (key, value) => {
+      store.set(key, value)
+      return { key, value }
+    })
+    // Chaque workspace a ses propres vues, comme sur le serveur.
+    vi.mocked(listViewsApi.list).mockImplementation(async (ws) => [
+      { id: ws === 'ws' ? VIEW_ID : AUTRE, title: 'Backlog', slug: null, updated_at: '' },
+    ])
+    vi.mocked(listViewsApi.rows).mockResolvedValue({ ...ROWS, filters: [FILTRE] })
+  })
+
+  it('la vue et ses tags sont remis au retour ; l’autre backlog n’en hérite pas', async () => {
+    renderList()
+    fireEvent.click(await screen.findByTestId(`open-list-view-${VIEW_ID}`))
+    fireEvent.click(await screen.findByTestId('lv-tag-0-fait'))
+    await waitFor(() => expect(screen.getByTestId('lv-tag-0-fait')).toHaveAttribute('aria-pressed', 'true'))
+
+    fireEvent.click(screen.getByTestId('vers-autre'))
+    expect(await screen.findByTestId(`open-list-view-${AUTRE}`)).toHaveAttribute('aria-pressed', 'false')
+    expect(await screen.findByTestId('docs-toolbar')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('search')).toBeEmptyDOMElement())
+    expect(listViewsApi.rows).not.toHaveBeenCalledWith('autre', 'b1', VIEW_ID, expect.anything())
+
+    fireEvent.click(screen.getByTestId('vers-b1'))
+    expect(await screen.findByTestId('lv-tag-0-fait')).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent(`vl=${VIEW_ID}`))
   })
 })
