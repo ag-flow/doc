@@ -5,7 +5,7 @@ zéro sur Proxmox, l'enrôler dans le portail devpod, jusqu'au premier
 déploiement de docflow dessus. À suivre dans l'ordre.
 
 > Pour le redéploiement après un push sur `dev` (machine déjà existante), voir
-> `deploy/DEPLOY.md` § Déploiement dev — pas besoin de repasser par ce
+> `deploy/DEPLOY.md` § Déploiement de la branche `dev` — pas besoin de repasser par ce
 > document.
 
 ## 1. Se connecter au serveur Proxmox
@@ -97,7 +97,7 @@ de suivi des logs).
 
 ## Voir aussi
 
-- `deploy/DEPLOY.md` § Déploiement dev (VM de test) — détail de ce que fait
+- `deploy/DEPLOY.md` § Déploiement de la branche `dev` — détail de ce que fait
   `dev-deploy.sh` en interne, et procédure de **redéploiement** (2
   commandes) après chaque push sur `dev`.
 - `CLAUDE.md` § Déploiement sur la VM de test — machine de référence

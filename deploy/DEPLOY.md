@@ -182,11 +182,15 @@ Le script télécharge la dernière version de `docker-compose.prod.yml`, tire l
 
 ---
 
-## Déploiement dev (VM de test)
+## Déploiement de la branche `dev` (serveur d'UAT)
+
+Cible : le serveur d'UAT. Une machine de test ne s'utilise que si elle est déclarée
+dans `ia_instructions/tests_and_ressources.md` ; la procédure est alors la même.
+`<serveur>` désigne ci-dessous la cible retenue.
 
 ### Procédure complète — première installation
 
-Checklist dans l'ordre, pour `test1` ou toute VM de dev équivalente.
+Checklist dans l'ordre, sur la cible.
 
 #### 1. Pousser sur `dev`
 
@@ -200,13 +204,13 @@ git push origin dev
 #### 2. Se connecter sur la VM
 
 ```bash
-ssh test1
+ssh <serveur>
 ```
 
 #### 3. Générer une clé de déploiement dédiée (si pas encore fait)
 
 ```bash
-ssh-keygen -t ed25519 -C "test1-docflow" -f ~/.ssh/id_ed25519 -N ""
+ssh-keygen -t ed25519 -C "<serveur>-docflow" -f ~/.ssh/id_ed25519 -N ""
 cat ~/.ssh/id_ed25519.pub
 ```
 
@@ -244,7 +248,7 @@ requise. → voir le détail de ce que fait le script ci-dessous.
 ### Redéploiement (après chaque push sur `dev`)
 
 ```bash
-ssh test1
+ssh <serveur>
 cd /opt/docflow && sudo ./dev-deploy.sh dev
 ```
 
