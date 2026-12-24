@@ -30,7 +30,12 @@ from docflow.automations.worker import worker_loop
 from docflow.backup.router import router as backup_router
 from docflow.backup.worker import worker_loop as backup_worker_loop
 from docflow.blocks.router import router as blocks_router
-from docflow.config.base_url import effective_base_url, set_derived_base_url
+from docflow.config.base_url import (
+    configured_base_url,
+    effective_base_url,
+    end_request,
+    observe_request,
+)
 from docflow.config.settings import Settings
 from docflow.content_schemas.router import router as content_schemas_router
 from docflow.contracts.router import router as contracts_router
@@ -147,8 +152,9 @@ def _custom_openapi() -> dict[str, Any]:
     Sans lui, un importeur de contrat (les automates devpod) construit des URLs
     relatives (`/api/workspaces`) qui échouent son anti-SSRF (pas de hostname).
     La source de l'URL est `effective_base_url` : `public_base_url` si configurée
-    (prod), sinon la base dérivée des en-têtes X-Forwarded par `_capture_base_url`
-    (dev / derrière proxy). Jamais codée en dur — chaque instance produit son URL.
+    (prod), sinon la base de la requête en cours, X-Forwarded compris, posée par
+    `_capture_base_url` (dev / derrière proxy). Jamais codée en dur — chaque
+    instance produit son URL.
     Le reste du schéma (lourd) est mis en cache ; seul `servers` est réévalué à
     chaque appel, car l'URL dérivée n'est connue qu'une fois des requêtes reçues.
     """
@@ -169,18 +175,20 @@ app.add_middleware(CorrelationMiddleware)
 
 @app.middleware("http")
 async def _capture_base_url(request: Request, call_next: Any) -> Any:
-    """Dérive l'URL de base publique depuis la requête portail si non configurée.
+    """Base URL de la requête, et adresse publique retenue, si non configurées.
 
-    Respecte X-Forwarded-Proto/Host (derrière un proxy / Cloudflare). Sert de
-    repli au worker d'automation pour construire des liens absolus ({doc_url}).
+    Respecte X-Forwarded-Proto/Host (derrière un proxy / Cloudflare). Seule une
+    requête passée par le proxy renseigne l'adresse publique que le worker
+    d'automation utilise pour `{doc_url}` : cf. `config/base_url.py`.
     """
     settings = getattr(request.app.state, "settings", None)
-    if settings is not None and not getattr(settings, "public_base_url", None):
-        host = request.headers.get("x-forwarded-host") or request.headers.get("host")
-        if host:
-            proto = request.headers.get("x-forwarded-proto") or request.url.scheme
-            set_derived_base_url(f"{proto.split(',')[0].strip()}://{host.split(',')[0].strip()}")
-    return await call_next(request)
+    if settings is None or configured_base_url(settings):
+        return await call_next(request)
+    token = observe_request(request.headers, request.url.scheme, settings)
+    try:
+        return await call_next(request)
+    finally:
+        end_request(token)
 
 
 @app.exception_handler(DependentsConflictError)

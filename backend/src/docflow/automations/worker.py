@@ -146,8 +146,8 @@ def _doc_url(
 ) -> str:
     """URL de consultation du document dans docflow.
 
-    Absolue si public_base_url est configuré, sinon chemin relatif. Vide si les
-    éléments manquent (ex. document supprimé)."""
+    Absolue dès qu'une adresse publique est connue (`effective_base_url`), sinon
+    chemin relatif. Vide si les éléments manquent (ex. document supprimé)."""
     if not (doc_id and ws_slug and block_slug):
         return ""
     path = f"/ws/{ws_slug}/blocs/{block_slug}/documents/{doc_id}"
@@ -710,6 +710,22 @@ async def _log_deferred(
     )
 
 
+def _warn_relative_doc_url(automation: asyncpg.Record, settings: object) -> None:
+    """Sans adresse publique connue, `{doc_url}` part en chemin relatif : le DIRE.
+
+    Jamais une adresse locale à la place (elle partirait au dehors en silence,
+    l'appel répondant 202). Une ligne par tick, pas une par event.
+    """
+    if "{doc_url}" not in (automation["body_template"] or ""):
+        return
+    if effective_base_url(settings) is None:
+        log.warning(
+            "automation_doc_url_relative",
+            automation_id=str(automation["id"]),
+            hint="renseigner PUBLIC_BASE_URL ; aucune requête publique reçue depuis le démarrage",
+        )
+
+
 async def run_tick(pool: asyncpg.Pool, automation: asyncpg.Record, settings: object) -> None:
     # Un filtre vide ne filtre pas : sans code coché, l'automate se déclenche sur
     # TOUS les events. C'est la règle uniforme des sections de filtre, et elle est
@@ -718,6 +734,8 @@ async def run_tick(pool: asyncpg.Pool, automation: asyncpg.Record, settings: obj
 
     async with pool.acquire() as conn:
         rows = await _read_batch(conn, automation, codes)
+    if rows:
+        _warn_relative_doc_url(automation, settings)
 
     # Le curseur = plus petit seq non traité. On l'avance tant qu'aucun
     # document « chaud » (dans sa fenêtre de debounce) n'est rencontré ;
