@@ -274,7 +274,7 @@ Cliquer sur **« + Automate »** :
 | **Actif** | Activer/désactiver l'automate |
 | **À la création** | Se déclenche lors de la création d'un document |
 | **À la modification** | Se déclenche lors de la modification d'un document |
-| **Délai débounce** | Attendre N minutes après la dernière modification avant d'exécuter (évite les appels répétés lors d'une rédaction active) |
+| **Délai débounce** | Attendre N minutes après la dernière modification avant d'exécuter (évite les appels répétés lors d'une rédaction active). Un « Push events » ne compte pas comme une modification : il ne relance pas le délai |
 | **Contrat OpenAPI** | Optionnel — sélectionner un contrat pour parcourir ses opérations |
 | **Opération** | Optionnel — sélectionner une opération pour pré-remplir méthode et corps |
 | **URL** | URL complète de l'endpoint |

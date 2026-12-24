@@ -487,19 +487,10 @@ async def _read_batch(
 async def _is_hot(
     conn: asyncpg.Connection, automation: asyncpg.Record, doc_ref: uuid.UUID | None
 ) -> bool:
-    """Le document est-il dans sa fenêtre de debounce (event récent) ?"""
+    """Le document est-il dans sa fenêtre de debounce (modification récente) ?"""
     if automation["delay_minutes"] <= 0 or doc_ref is None:
         return False
-    hot = await conn.fetchval(
-        """
-        SELECT 1 FROM document_event
-        WHERE document_ref = $1
-          AND occurred_at > now() - ($2 || ' minutes')::interval
-        LIMIT 1
-        """,
-        doc_ref,
-        str(automation["delay_minutes"]),
-    )
+    hot = await events_query.hot_documents(conn, [doc_ref], automation["delay_minutes"])
     return bool(hot)
 
 
@@ -706,30 +697,16 @@ async def _log_deferred(
         return
 
     async with pool.acquire() as conn:
-        hot = await conn.fetchrow(
-            """
-            SELECT count(*) AS docs, min(resume_at) AS resume_at
-            FROM (
-                SELECT document_ref,
-                       max(occurred_at) + ($2 || ' minutes')::interval AS resume_at
-                FROM document_event
-                WHERE document_ref = ANY($1::uuid[])
-                  AND occurred_at > now() - ($2 || ' minutes')::interval
-                GROUP BY document_ref
-            ) chauds
-            """,
-            list(doc_refs),
-            str(delay),
-        )
+        hot = await events_query.hot_documents(conn, list(doc_refs), delay)
 
-    if hot is None or not hot["docs"]:
+    if not hot:
         return
     log.info(
         "automation_tick_deferred",
         automation_id=str(automation["id"]),
-        deferred_documents=hot["docs"],
+        deferred_documents=len(hot),
         delay_minutes=delay,
-        resume_at=hot["resume_at"].isoformat() if hot["resume_at"] else None,
+        resume_at=min(hot.values()).isoformat(),
     )
 
 

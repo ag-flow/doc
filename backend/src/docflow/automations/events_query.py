@@ -24,8 +24,11 @@ documentaires ne s'appliquent pas à ce qui n'est pas un document.
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 
 import asyncpg
+
+from docflow.events import catalog
 
 # Jointures + filtre (sans la borne de curseur, ajoutée par chaque requête).
 _FROM_WHERE = """
@@ -193,3 +196,31 @@ async def consume(conn: asyncpg.Connection, event_seq: int, automation_id: uuid.
         automation_id,
         event_seq,
     )
+
+
+async def hot_documents(
+    conn: asyncpg.Connection, doc_refs: list[uuid.UUID], delay_minutes: int
+) -> dict[uuid.UUID, datetime]:
+    """Documents dans leur fenêtre de debounce, avec l'instant où ils en sortent.
+
+    Seule une MODIFICATION réelle ouvre la fenêtre : une demande de retraitement
+    (push manuel) laisse le document au calme. La compter retiendrait chaque
+    document poussé pendant tout le délai, même intact depuis des jours.
+    Définie une seule fois : le worker, son journal et l'écran disent la même
+    chose.
+    """
+    rows = await conn.fetch(
+        """
+        SELECT document_ref,
+               max(occurred_at) + ($2 || ' minutes')::interval AS resume_at
+        FROM document_event
+        WHERE document_ref = ANY($1::uuid[])
+          AND event_code <> ALL($3::text[])
+          AND occurred_at > now() - ($2 || ' minutes')::interval
+        GROUP BY document_ref
+        """,
+        doc_refs,
+        str(delay_minutes),
+        catalog.non_modifying_codes(),
+    )
+    return {r["document_ref"]: r["resume_at"] for r in rows}

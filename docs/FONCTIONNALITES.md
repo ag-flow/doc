@@ -415,7 +415,7 @@ Un automate peut être lié à un **contrat OpenAPI** importé dans l'applicatio
 
 ### Fonctionnalités
 
-- Délai de débounce (`delay_minutes`) : attend N minutes avant d'exécuter (absorbe les rafales d'éditions).
+- Délai de débounce (`delay_minutes`) : attend N minutes après la dernière **modification réelle** du document avant d'exécuter (absorbe les rafales d'éditions). Un push manuel (« Push events », event `refreshed`) n'est pas une modification : sur un document au calme, il part au tick suivant ; sur un document modifié récemment, il attend la fin du délai de cette modification.
 - Headers avec références vault (token d'auth jamais en clair).
 - Historique des exécutions avec statut (`GET /automations/{id}/runs`).
 - Rejeu d'une exécution (`POST /automations/{id}/runs/{run_id}/replay`).

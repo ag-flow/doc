@@ -179,9 +179,9 @@ async def _pending_count(conn: asyncpg.Connection, row: asyncpg.Record) -> int:
 async def _deferred_until(conn: asyncpg.Connection, row: asyncpg.Record) -> datetime | None:
     """Instant où le PROCHAIN event en attente cessera d'être différé.
 
-    Le worker repousse un event tant que son document a reçu un event récent
-    (`_is_hot`, fenêtre `delay_minutes`). Un push de masse rend tous les
-    documents chauds au même instant : la file paraît alors figée, et RIEN ne
+    Le worker repousse un event tant que son document a été modifié récemment
+    (`_is_hot`, fenêtre `delay_minutes`). Une rafale d'éditions rend de
+    nombreux documents chauds à la fois : la file paraît alors figée, et RIEN ne
     dit qu'elle attend — un automate différé et un automate en panne s'affichent
     à l'identique.
 
@@ -215,16 +215,8 @@ async def _deferred_until(conn: asyncpg.Connection, row: asyncpg.Record) -> date
     if ev is None or ev["document_ref"] is None:
         return None
 
-    return await conn.fetchval(  # type: ignore[no-any-return]
-        """
-        SELECT max(occurred_at) + ($2 || ' minutes')::interval
-        FROM document_event
-        WHERE document_ref = $1
-          AND occurred_at > now() - ($2 || ' minutes')::interval
-        """,
-        ev["document_ref"],
-        str(delay),
-    )
+    hot = await events_query.hot_documents(conn, [ev["document_ref"]], delay)
+    return hot.get(ev["document_ref"])
 
 
 #: Rang de tri des automates SANS rattachement au workspace demandé : ils sont

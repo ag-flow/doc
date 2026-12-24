@@ -48,6 +48,11 @@ class EventDef:
     # les filtres documentaires d'un automate ne s'appliquent pas à un contenant.
     # Sans ce champ, l'écran devrait deviner — ou coder des eventCodes en dur.
     scope: str = "document"
+    # L'event dit-il que le document a CHANGÉ ? Faux pour une demande de
+    # retraitement : le debounce des automates compte le calme depuis la
+    # dernière modification réelle, et un push manuel n'en est pas une.
+    # Interne à docflow : absent de la découverte et de l'empreinte.
+    changes_document: bool = True
 
 
 # Ordre = ordre de déclaration (préservé par dict Python 3.7+).
@@ -153,6 +158,7 @@ CATALOG: dict[str, EventDef] = {
             },
             ["documentId", "workspaceSlug", "version", "title"],
         ),
+        changes_document=False,
     ),
     # ── Cycle de vie des CONTENANTS ────────────────────────────────────────
     # Ces events ne portent pas de document : ils annoncent l'apparition d'un
@@ -203,6 +209,11 @@ def _sha256(data: object) -> str:
 
 def is_known(event_code: str) -> bool:
     return event_code in CATALOG
+
+
+def non_modifying_codes() -> list[str]:
+    """eventCodes qui ne signalent aucune modification du document."""
+    return [code for code, d in CATALOG.items() if not d.changes_document]
 
 
 def catalog_revision() -> str:
