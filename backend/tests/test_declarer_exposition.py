@@ -2,7 +2,7 @@
 
 Ce qui se joue, et qui ne se voit pas en lisant le script : le `PORTAL_TOKEN`
 ne doit JAMAIS passer en argv (`ps auxww` est lisible par tout processus local),
-et un portail injoignable ne doit pas faire échouer le déploiement qui appelle
+et un refus du portail doit se VOIR sans faire échouer le déploiement qui appelle
 ce script. On l'exerce donc pour de vrai, avec un faux `curl` qui enregistre ce
 qu'il a reçu.
 """
@@ -132,9 +132,53 @@ def test_sans_jeton_on_passe_son_chemin_sans_bruit(tmp_path: Path) -> None:
     assert not (tmp_path / "trace" / "argv").exists(), "curl n'aurait pas dû être appelé"
 
 
-def test_un_portail_injoignable_ne_fait_pas_echouer_le_deploiement(tmp_path: Path) -> None:
-    """Best-effort : la déclaration se rejoue au prochain déploiement."""
+def test_un_refus_du_portail_se_lit_dans_le_code_de_sortie(tmp_path: Path) -> None:
+    """Il sortait toujours à 0 : `dev-deploy.sh` annonçait « Déclaration acceptée »
+    sur un refus, et sa branche d'échec était inatteignable (bug 0b6b224e)."""
     r = _lancer(tmp_path, PORTAL_TOKEN="x", FAUX_CODE="503")
 
+    assert r.returncode == 1
+    assert "503" in r.stderr
+
+
+def _deployer(tmp_path: Path, code: str) -> subprocess.CompletedProcess[str]:
+    """Joue la VRAIE fonction de `dev-deploy.sh` avec le vrai script de déclaration :
+    c'est leur enchaînement qui mentait, chacun pris seul paraissait correct."""
+    _lancer(tmp_path)  # pose le faux curl
+    racine = SCRIPT.parents[1]
+    source = (racine / "dev-deploy.sh").read_text()
+    debut = source.index("declarer_exposition_portail() {")
+    fonction = source[debut : source.index("\n}\n", debut) + 3]
+    return subprocess.run(
+        ["bash", "-c", f"set -euo pipefail\n{fonction}\ndeclarer_exposition_portail\necho SUITE"],
+        cwd=racine,
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}",
+            "TRACE_DIR": str(tmp_path / "trace"),
+            "PORTAL_URL": "https://portail.test",
+            "PORTAL_TOKEN": "agent:12345678",
+            "EXPOSE_WORKSPACE": "docflow",
+            "FAUX_CODE": code,
+        },
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_deploiement_declaration_refusee_dit_l_echec_et_continue(tmp_path: Path) -> None:
+    r = _deployer(tmp_path, "401")
+
+    assert "ÉCHEC de la déclaration" in r.stdout
+    assert "acceptée" not in r.stdout
+    # Non bloquant : rendre le déploiement échouant est un arbitrage à part.
+    assert r.returncode == 0 and "SUITE" in r.stdout
+    assert "12345678" not in r.stdout + r.stderr
+
+
+def test_deploiement_declaration_acceptee_le_dit(tmp_path: Path) -> None:
+    r = _deployer(tmp_path, "200")
+
+    assert "Déclaration acceptée" in r.stdout
+    assert "ÉCHEC" not in r.stdout
     assert r.returncode == 0
-    assert "503" in r.stderr or "AVERTISSEMENT" in r.stderr

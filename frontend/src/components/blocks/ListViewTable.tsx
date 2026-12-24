@@ -7,9 +7,9 @@
  * (« Charger plus ») ; les niveaux suivants arrivent complets, dépliés.
  *
  * Les filtres de la vue (T3) s'affichent en tags au-dessus de la grille ; un tag
- * actif est envoyé au serveur, qui filtre. Aucun tag n'est actif à l'ouverture
- * d'une vue, et les tags actifs ne sont pas mémorisés : rien n'est masqué sans
- * un geste de l'utilisateur.
+ * actif est envoyé au serveur, qui filtre. Tags actifs et tri sont retenus par
+ * utilisateur et par vue, et remis à la visite suivante (`useListViewSettings`) :
+ * les tags remis s'affichent actifs, on voit donc toujours ce qui filtre.
  *
  * Action en masse (T4) : chaque ligne a sa case ; bouton enfoncé, un clic sur un
  * tag applique sa valeur aux objets cochés de son type, en une opération serveur
@@ -29,20 +29,18 @@ import {
   ApiError,
   listViewsApi,
   type FunctionalTypeRich,
-  type ListViewActiveTags,
   type ListViewRows,
 } from '../../lib/api'
 import { formatApiError } from '../../lib/apiErrorText'
 import {
-  DEFAULT_LIST_VIEW_SORT,
   TITLE_SORT,
   nextListViewSort,
   splitListViewColumns,
   toggleListViewTag,
   visibleListViewLines,
-  type ListViewSort,
 } from '../../lib/listViewRows'
 import { useListViewBulk } from '../../hooks/useListViewBulk'
+import { useListViewSettings } from '../../hooks/useListViewSettings'
 import { Button } from '../ui/button'
 import { EmptyState, TableSkeleton } from '../ui/states'
 import { ListViewBulkBar } from './ListViewBulkBar'
@@ -65,10 +63,9 @@ export function ListViewTable({ ws, block, viewId, types, onReset }: Props) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const [sort, setSort] = useState<ListViewSort>(DEFAULT_LIST_VIEW_SORT)
+  const { sort, tags, ready, change } = useListViewSettings(ws, block, viewId)
   // Tout est déplié à l'arrivée : on ne retient que ce que l'utilisateur replie.
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
-  const [tags, setTags] = useState<ListViewActiveTags>({})
 
   const rows = useInfiniteQuery<ListViewRows>({
     queryKey: ['list-view-rows', ws, block, viewId, sort.key, sort.dir, tags],
@@ -80,6 +77,8 @@ export function ListViewTable({ ws, block, viewId, types, onReset }: Props) {
         dir: sort.dir,
         tags,
       }),
+    // Pas avant les réglages retenus : la vue s'afficherait d'abord sans filtre.
+    enabled: ready,
     initialPageParam: 1,
     getNextPageParam: (last) => (last.has_next ? last.page + 1 : undefined),
     placeholderData: keepPreviousData,
@@ -146,17 +145,21 @@ export function ListViewTable({ ws, block, viewId, types, onReset }: Props) {
     )
   }
 
-  if (!first) return <TableSkeleton rows={8} columns={4} />
+  // `ready` aussi : au retour sur une vue, les lignes sans filtre de la visite
+  // précédente sont encore en cache. Les montrer avant les réglages retenus ferait
+  // croire à leur perte, et un clic à cet instant les écraserait.
+  if (!ready || !first) return <TableSkeleton rows={8} columns={4} />
 
   // Les cases ne servent qu'à l'action en masse, qui passe par les tags.
-  const selectable = first.filters.length > 0
+  const { filters } = first
+  const selectable = filters.length > 0
   // Type et listes fermées (statut…) avant le titre ; le reste après.
   const { lead, rest } = splitListViewColumns(first.columns)
 
   function onTag(index: number, slug: string) {
-    const filter = first?.filters.find((f) => f.index === index)
+    const filter = filters.find((f) => f.index === index)
     if (bulk.pressed && filter) bulk.applyTag(filter, slug)
-    else setTags((prev) => toggleListViewTag(prev, index, slug))
+    else change((cur) => ({ tags: toggleListViewTag(cur.tags, index, slug) }), filters)
   }
 
   const header = (key: string, label: string) => {
@@ -166,7 +169,7 @@ export function ListViewTable({ ws, block, viewId, types, onReset }: Props) {
         key={key}
         className="cursor-pointer select-none"
         aria-sort={active ? (active === 'asc' ? 'ascending' : 'descending') : undefined}
-        onClick={() => setSort((s) => nextListViewSort(s, key))}
+        onClick={() => change((cur) => ({ sort: nextListViewSort(cur.sort, key) }), filters)}
         data-testid={`lv-sort-${key}`}
       >
         <span className="inline-flex items-center gap-1">
@@ -195,7 +198,7 @@ export function ListViewTable({ ws, block, viewId, types, onReset }: Props) {
       )}
       {/* Au-dessus de l'état vide aussi : c'est là qu'on relâche un filtre. */}
       <ListViewFilterBar
-        filters={first.filters}
+        filters={filters}
         active={tags}
         applying={bulk.pressed}
         // Pendant la relecture qui suit un filtre, les lignes montrées sont les
@@ -212,7 +215,7 @@ export function ListViewTable({ ws, block, viewId, types, onReset }: Props) {
           message={Object.keys(tags).length > 0 ? t('listViews.emptyFiltered') : t('listViews.empty')}
           action={
             Object.keys(tags).length > 0 ? (
-              <Button variant="secondary" onClick={() => setTags({})} data-testid="lv-clear-tags">
+              <Button variant="secondary" onClick={() => change(() => ({ tags: {} }), filters)} data-testid="lv-clear-tags">
                 {t('listViews.clearTags')}
               </Button>
             ) : undefined

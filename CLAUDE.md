@@ -144,7 +144,7 @@ skill **AVANT** d'écrire quoi que ce soit — pas après, pas « si ça semble 
 | toucher à l'authentification OIDC ou à la liaison d'identité | `oidc-authentication` |
 | écrire une ligne de journal, ou instrumenter du code | `observability-logs` |
 | **interroger** les journaux de l'instance | `docflow-logs-query` |
-| déployer, livrer, diagnostiquer sur une machine de test, ou toucher à `dev-deploy.sh` | `test-machine-deployment` **et** `docflow-deployment` |
+| déployer, livrer, diagnostiquer sur la cible (UAT ou machine de test déclarée), ou toucher à `dev-deploy.sh` | `test-machine-deployment` **et** `docflow-deployment` |
 | ajouter ou modifier un service exposé, ou sa déclaration à l'annuaire | `portal-exposed-service` |
 | rencontrer un bug, un test rouge ou un comportement inattendu | `systematic-debugging` |
 | planifier une tâche multi-étapes avant de toucher au code | `writing-plans`, puis `executing-plans` (toi-même) ou `subagent-driven-development` (sous-agents) |
@@ -202,20 +202,21 @@ directement, jamais ailleurs. Avant toute édition, vérifier `git branch --show
 `git checkout -b feat/...` — même si un outil ou un workflow tiers le suggère, la consigne utilisateur prime.
 
 **Committer et pousser sur `dev` est obligatoire**, sans demande à attendre : c'est ce qui rend le travail
-livrable sur une machine de test. Commits en français, conventionnels (`feat:`, `fix:`, `chore:`, `docs:`,
+livrable. Commits en français, conventionnels (`feat:`, `fix:`, `chore:`, `docs:`,
 `test:`). Ne pas toucher `.env` sauf demande.
 
 **Merger `dev` sur `main` est formellement interdit sans demande explicite de l'humain.**
 
 ### Livraison et machines de test
 
-Livrer = pousser sur `dev`, puis lancer `dev-deploy.sh` sur la machine de test — jamais de construction, de
-`docker run` ni de retouche manuelle de la cible. Les machines de test `test1`, `test2`… sont à ta
-disposition. Charge les skills `test-machine-deployment` et `docflow-deployment` AVANT de déployer.
+**Une machine de test ne s'utilise que si elle est déclarée** dans `ia_instructions/tests_and_ressources.md`.
+**Sans machine déclarée — le cas actuel —, on livre directement sur le serveur d'UAT** : n'en propose pas,
+n'en attends pas. La suite complète passe alors en local AVANT le push, et toute rupture de comportement
+s'annonce avant la livraison.
 
-> ⚠ **Vérifié le 2026-10-03** : `test1` n'a aucune entrée dans `~/.ssh/config` et ne résout pas ; `test2` y
-> est déclaré mais le saut échoue en `No route to host`. **Les deux machines sont injoignables d'ici** : le
-> déploiement est lancé par l'humain — **ne prétends pas l'avoir fait**.
+Livrer = pousser sur `dev`, puis lancer `dev-deploy.sh` sur la cible — jamais de construction, de
+`docker run` ni de retouche manuelle. Charge les skills `test-machine-deployment` et `docflow-deployment`
+AVANT de déployer. En UAT, le déploiement est lancé par l'humain — **ne prétends pas l'avoir fait**.
 
 ### Définition de « terminé »
 
@@ -292,8 +293,8 @@ Avant de déclarer une tâche terminée, **toutes** ces étapes sont obligatoire
    s'applique sur base vierge **ET** existante, `apply` reste idempotent rejoué, et les flags d'une CLI
    externe ont été vérifiés contre `--help`.
 6. Aucun secret ni clé dans le diff (`git diff` relu sous cet angle).
-7. Les tests passent **là où ils sont le plus révélateurs** — sur une machine de test dès qu'elle peut
-   révéler davantage que le local.
+7. Les tests passent **là où ils sont le plus révélateurs** — sur une machine de test s'il y en a une de
+   déclarée, sinon la suite complète en local.
 
 ## Notifications de capacités
 

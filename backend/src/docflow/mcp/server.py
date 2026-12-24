@@ -12,6 +12,7 @@ from mcp.types import CallToolResult, ImageContent, TextContent, Tool
 from docflow.apikeys.authz import allowed_workspace_slugs, scope_allows
 from docflow.config.settings import Settings
 from docflow.mcp import artifact_tools, calllog, dataset_tools, errors, template_update_tools
+from docflow.mcp.arguments import unknown_argument_error
 from docflow.mcp.coerce import as_bool
 from docflow.mcp.session import acting_identity, current_session, require_identity
 from docflow.templates.list_view_schemas import (
@@ -444,6 +445,8 @@ _TOOLS: list[Tool] = [
             "type fonctionnel) — utiliser ces slugs pour poser une valeur sans deviner. "
             "Une entrée required=true avec value et allowed_value_slug null est "
             "une valeur obligatoire manquante : la renseigner avec set_property_value. "
+            "version = version de la VALEUR (0 si jamais renseignée), à repasser telle "
+            "quelle en expected_version de set_property_value. "
             "Utiliser prop_slug + un slug de allowed_values avec set_property_value "
             "pour écrire une valeur. "
             "Lecture seule — aucun effet de bord."
@@ -463,7 +466,9 @@ _TOOLS: list[Tool] = [
             "Lit la valeur actuelle d'une seule propriété d'un document. "
             "Retourne : prop_slug, label, type (text | int | restricted_list), "
             "required (bool — obligatoire), value (texte brut pour text/int, null si vide), "
-            "allowed_value_slug + allowed_value_label (pour restricted_list, null si vide). "
+            "allowed_value_slug + allowed_value_label (pour restricted_list, null si vide), "
+            "version (de la VALEUR, 0 si jamais renseignée ; à repasser telle quelle en "
+            "expected_version de set_property_value). "
             "Préférer list_property_values pour lire toutes les propriétés d'un coup ; "
             "utiliser cet outil quand seule une propriété précise est nécessaire. "
             "Retourne {error: ...} si le document ou la propriété est introuvable. "
@@ -493,8 +498,9 @@ _TOOLS: list[Tool] = [
             "- restricted_list → fournir allowed_value_slug (slug de la valeur "
             "autorisée, issu de list_property_values), omettre value. "
             "Fournir les deux champs ou aucun déclenche une erreur de validation. "
-            "expected_version active la concurrence optimiste : si > 0, la mise à "
-            "jour échoue quand la version courante diffère (conflit concurrent). "
+            "CONCURRENCE OPTIMISTE : expected_version est toujours comparée à la "
+            "version courante de la valeur, champ 'version' de list_property_values "
+            "ou get_property_value ; si elle diffère, rien n'est écrit. "
             "Retourne {updated: true, prop_slug} en cas de succès."
         ),
         inputSchema={
@@ -528,9 +534,9 @@ _TOOLS: list[Tool] = [
                         "jamais désactivée. 0 (le défaut) signifie « aucune valeur ne doit "
                         "encore exister » : c'est donc la plus stricte des valeurs, et "
                         "écraser une valeur déjà renseignée EXIGE sa version courante. "
-                        "Cette version n'est pas celle du document et n'est rendue par "
-                        "aucun outil de lecture : en cas de refus, elle est dans "
-                        "error_detail.version"
+                        "Cette version n'est pas celle du document : la lire dans le "
+                        "champ 'version' de list_property_values ou get_property_value ; "
+                        "en cas de refus, elle est aussi dans error_detail.version"
                     ),
                     "default": 0,
                 },
@@ -1357,6 +1363,9 @@ def _text(data: object) -> list[TextContent]:
     return [TextContent(type="text", text=json.dumps(data, default=str))]
 
 
+_TOOLS_BY_NAME = {tool.name: tool for tool in _TOOLS}
+
+
 @mcp_server.list_tools()  # type: ignore[no-untyped-call,untyped-decorator]
 async def _list_tools() -> list[Tool]:
     return _TOOLS
@@ -1537,6 +1546,13 @@ async def _dispatch_tool(
     name: str, arguments: dict[str, object]
 ) -> Sequence[TextContent | ImageContent]:
     pool = _get_pool()
+
+    # Avant tout le reste : un appel mal formé ne touche ni la base ni un handler.
+    # Un outil absent du catalogue suit son cours jusqu'à `unknown_tool`.
+    tool = _TOOLS_BY_NAME.get(name)
+    refused = unknown_argument_error(tool, arguments) if tool is not None else None
+    if refused is not None:
+        return _text(refused)
 
     denied = _check_tool_authz(name, arguments)
     if denied is not None:
@@ -2221,6 +2237,9 @@ async def _list_property_values(pool: asyncpg.Pool, ws_slug: str, doc_id: str) -
         rows = await conn.fetch(
             """
             SELECT pd.slug AS prop_slug, pd.label, pd.type, pd.required,
+                   -- 0 quand rien n'a été posé : c'est l'expected_version d'une
+                   -- première écriture, la valeur lue se repasse telle quelle.
+                   COALESCE(pv.version, 0) AS version,
                    pvv.value,
                    pav.slug AS allowed_value_slug, pav.label AS allowed_value_label
             FROM properties_defs pd
@@ -2286,6 +2305,9 @@ async def _get_property_value(
         row = await conn.fetchrow(
             """
             SELECT pd.slug AS prop_slug, pd.label, pd.type, pd.required,
+                   -- 0 quand rien n'a été posé : c'est l'expected_version d'une
+                   -- première écriture, la valeur lue se repasse telle quelle.
+                   COALESCE(pv.version, 0) AS version,
                    pvv.value,
                    pav.slug AS allowed_value_slug, pav.label AS allowed_value_label
             FROM properties_defs pd
@@ -2336,6 +2358,19 @@ async def _set_property_value(pool: asyncpg.Pool, args: dict[str, object]) -> li
     try:
         out = await doc_svc.set_property_value(pool, ws_slug, doc_id, prop_slug, data)
     except HTTPException as e:
+        if e.status_code == 409 and isinstance(e.detail, dict) and "version" in e.detail:
+            # Le service ne pose que l'état courant ; la phrase par défaut (« état
+            # incompatible ») faisait chercher une garde de transition de statut.
+            # Code `conflict` gardé : des clients branchent déjà dessus.
+            return _text(
+                errors.err(
+                    errors.CONFLICT,
+                    f"expected_version ({expected_version}) n'est pas la version courante "
+                    f"de cette valeur ({e.detail['version']}) : relire avec "
+                    "list_property_values, puis réécrire avec la version lue",
+                    **e.detail,
+                )
+            )
         return _text(errors.from_http(e.status_code, e.detail))
     return _text({"updated": True, "prop_slug": out.prop_slug})
 

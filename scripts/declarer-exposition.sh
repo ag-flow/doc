@@ -12,9 +12,10 @@
 # Contrat :
 #   - PORTAL_TOKEN vient de l'ENVIRONNEMENT, jamais d'un argument : l'argv de
 #     tout processus est lisible localement (`ps auxww`).
-#   - Best-effort : sans jeton on passe son chemin sans bruit, et un portail
-#     injoignable n'échoue PAS — la déclaration est idempotente et se rejoue au
-#     prochain déploiement.
+#   - Sans jeton ni portail, on passe son chemin sans bruit (sortie 0).
+#   - Une déclaration tentée et non obtenue sort à 1. Ce script dit ce qui s'est
+#     passé ; c'est à l'APPELANT de décider si c'est bloquant. Il sortait toujours
+#     à 0, et dev-deploy.sh annonçait « acceptée » sur un refus.
 #
 # Deux voies d'authentification, deux points d'entrée :
 #   - défaut : PORTAL_TOKEN = jeton d'infra admin, endpoint /admin/expositions,
@@ -68,7 +69,7 @@ fi
 for _requis in WORKSPACE SERVICE TARGET_HOST TARGET_PORT; do
     if [[ -z "${!_requis}" ]]; then
         echo "AVERTISSEMENT : --${_requis,,} manquant — exposition non déclarée." >&2
-        exit 0
+        exit 1
     fi
 done
 
@@ -92,7 +93,6 @@ CURL_CFG
 if [[ "$HTTP_CODE" == "200" ]]; then
     echo "    Service exposé : ${WORKSPACE}-${SERVICE} → ${TARGET_HOST}:${TARGET_PORT}"
 else
-    # Jamais bloquant : le déploiement a réussi, c'est la déclaration qui a raté.
     echo "AVERTISSEMENT : déclaration de ${WORKSPACE}-${SERVICE} refusée (HTTP ${HTTP_CODE:-000})." >&2
+    exit 1
 fi
-exit 0
