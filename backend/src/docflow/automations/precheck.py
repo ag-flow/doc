@@ -29,7 +29,7 @@ import json
 from typing import Any, Literal
 from urllib.parse import quote
 
-from docflow.automations.substitution import unresolved_variables
+from docflow.automations.substitution import substitute, unresolved_variables
 
 Outcome = Literal["proceed", "skip", "defer"]
 
@@ -55,9 +55,7 @@ def render_target(spec: dict[str, Any], variables: dict[str, str]) -> tuple[str,
         raise ValueError(
             "pré-condition : variables non résolues dans l'url : " + ", ".join(missing)
         )
-    url = raw
-    for key, value in variables.items():
-        url = url.replace("{" + key + "}", quote(value, safe=""))
+    url = substitute(raw, variables, lambda value: quote(value, safe=""))
     method = str(spec.get("method") or "GET").upper()
     return url, method
 

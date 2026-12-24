@@ -121,3 +121,88 @@ def test_unresolved_variables_ne_scanne_pas_les_valeurs_substituees() -> None:
     rendered = render_and_validate(tpl, variables)
     assert rendered is not None
     assert json.loads(rendered)["content"] == "exemple de gabarit littéral : {event.blockSlug}"
+
+
+# ── Une valeur insérée n'est jamais réinterprétée (bug f4272306) ──────────────
+#
+# Le remplacement clé par clé relisait le texte déjà produit : un document qui
+# citait `{event.blockSlug}` partait avec « documentation » à la place, selon
+# l'ordre des variables. Seuls les emplacements du GABARIT se remplacent.
+
+_CITED = "{id_document} {title} {content} {doc_type} {doc_url} {event.code} {event.blockSlug}"
+
+
+def _all_variables(content: str = _CITED, title: str = "Titre") -> dict[str, str]:
+    return {
+        "id_document": "doc-1",
+        "title": title,
+        "content": content,
+        "doc_type": "md",
+        "doc_url": "https://doc.example/ws/w/blocs/b/documents/doc-1",
+        "event.code": "docflow.document.updated.v1",
+        "event.blockSlug": "documentation",
+    }
+
+
+_TPL = (
+    '{"id": "{id_document}", "title": "{title}", "content": "{content}", '
+    '"type": "{doc_type}", "url": "{doc_url}", "code": "{event.code}", '
+    '"bloc": "{event.blockSlug}"}'
+)
+
+
+def test_un_contenu_qui_cite_chaque_variable_part_intact() -> None:
+    rendered = render_and_validate(_TPL, _all_variables())
+    assert rendered is not None
+    assert json.loads(rendered)["content"] == _CITED
+
+
+def test_un_titre_qui_cite_une_variable_part_intact() -> None:
+    rendered = render_and_validate(_TPL, _all_variables(title="Voir {event.blockSlug}"))
+    assert rendered is not None
+    assert json.loads(rendered)["title"] == "Voir {event.blockSlug}"
+
+
+def test_le_rendu_ne_depend_pas_de_l_ordre_des_variables() -> None:
+    variables = _all_variables()
+    reversed_order = dict(reversed(list(variables.items())))
+    assert render_body(_TPL, variables) == render_body(_TPL, reversed_order)
+
+
+def test_une_variable_repetee_dans_le_gabarit_est_remplacee_partout() -> None:
+    tpl = '{"a": "{event.blockSlug}", "b": "{event.blockSlug}/{event.blockSlug}"}'
+    rendered = render_and_validate(tpl, {"event.blockSlug": "epics"})
+    assert rendered is not None
+    assert json.loads(rendered) == {"a": "epics", "b": "epics/epics"}
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["", '{"path": "{event.workspaceSlug}/documentation/{id_document}"}', "a\\{title}\nb"],
+)
+def test_un_contenu_json_ou_vide_reste_valide_et_intact(content: str) -> None:
+    rendered = render_and_validate(_TPL, _all_variables(content=content))
+    assert rendered is not None
+    assert json.loads(rendered)["content"] == content
+
+
+def test_une_variable_inconnue_citee_dans_le_contenu_ne_bloque_pas() -> None:
+    variables = _all_variables(content="exemple : {event.inconnue}")
+    assert unresolved_variables(_TPL, variables) == []
+    rendered = render_and_validate(_TPL, variables)
+    assert rendered is not None
+    assert json.loads(rendered)["content"] == "exemple : {event.inconnue}"
+
+
+def test_rejouer_le_meme_rendu_donne_le_meme_corps() -> None:
+    assert render_body(_TPL, _all_variables()) == render_body(_TPL, _all_variables())
+
+
+def test_l_url_de_pre_condition_ne_reinterprete_pas_une_valeur() -> None:
+    from docflow.automations.precheck import render_target
+
+    url, _ = render_target(
+        {"url": "https://rag.example/{event.blockSlug}/{title}"},
+        {"title": "{event.blockSlug}", "event.blockSlug": "epics"},
+    )
+    assert url == "https://rag.example/epics/%7Bevent.blockSlug%7D"
