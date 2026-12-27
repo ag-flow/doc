@@ -13,6 +13,7 @@
 9. [Vault (secrets)](#9-vault-secrets)
 10. [Authentification OIDC](#10-authentification-oidc)
 11. [Documents publics](#11-documents-publics)
+12. [Adresse publique de l'instance](#12-adresse-publique-de-linstance)
 
 ---
 
@@ -354,3 +355,16 @@ L'URL publique suit le format :
 https://<domaine>/public/documents/<id>
 https://<domaine>/public/blocks/<id>
 ```
+
+---
+
+## 12. Adresse publique de l'instance
+
+Accessible depuis **Adresse publique** dans la barre latérale (superadmin uniquement).
+
+Cette adresse sert aux liens que docflow envoie au dehors : automates, artefacts, retour Vault, OAuth MCP, contrat OpenAPI. À régler dès l'installation : sans elle, les automates peuvent envoyer un lien vide.
+
+- La page montre l'**adresse utilisée** et son **origine**.
+- Le champ propose l'adresse du navigateur ; **Enregistrer** l'applique aussitôt, sans redémarrage.
+- Enregistrer une adresse **différente de celle du navigateur**, ou **Effacer** le réglage, demande une confirmation.
+- Si `PUBLIC_BASE_URL` est posé dans le fichier `.env`, il est prioritaire : le champ passe en lecture seule.

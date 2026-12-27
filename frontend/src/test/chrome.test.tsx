@@ -14,12 +14,12 @@ vi.mock('../lib/api', async () => {
     api: { get: vi.fn() },
     docsApi: { getBlocks: vi.fn(), getDocument: vi.fn() },
     referencesApi: { searchGlobal: vi.fn() },
-    isSuperAdmin: () => true,
+    isSuperAdmin: vi.fn(() => true),
     clearToken: vi.fn(),
   }
 })
 
-import { api, docsApi } from '../lib/api'
+import { api, docsApi, isSuperAdmin } from '../lib/api'
 import { AppRail } from '../components/AppRail'
 import { AppHeader } from '../components/AppHeader'
 
@@ -59,6 +59,15 @@ describe('rail de navigation', () => {
     // Automates est devenu une entrée d'administration : lien global, hors ws.
     expect(screen.getByTitle('Automates')).toHaveAttribute('href', '/automations')
     expect(screen.getByTitle('Workspaces')).toBeInTheDocument()
+  })
+
+  it('« Adresse publique » n’est proposée qu’au superadmin', () => {
+    const { unmount } = renderAt('/templates', <AppRail />)
+    expect(screen.getByTitle('Adresse publique')).toHaveAttribute('href', '/admin/public-address')
+    unmount()
+    vi.mocked(isSuperAdmin).mockReturnValueOnce(false)
+    renderAt('/templates', <AppRail />)
+    expect(screen.queryByTitle('Adresse publique')).not.toBeInTheDocument()
   })
 
   it('« Documents » est désactivé hors bloc, actif dans un bloc', () => {

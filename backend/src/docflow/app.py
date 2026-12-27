@@ -31,7 +31,7 @@ from docflow.backup.router import router as backup_router
 from docflow.backup.worker import worker_loop as backup_worker_loop
 from docflow.blocks.router import router as blocks_router
 from docflow.config.base_url import (
-    configured_base_url,
+    declared_base_url,
     effective_base_url,
     end_request,
     observe_request,
@@ -50,6 +50,8 @@ from docflow.events.producer_router import router as events_producer_router
 from docflow.events.router import router as events_router
 from docflow.events.worker import worker_loop as events_worker_loop
 from docflow.export.router import router as export_router
+from docflow.instance_settings import public_address
+from docflow.instance_settings.router import router as instance_router
 from docflow.list_views.router import router as list_views_router
 from docflow.mcp.oauth import router as mcp_oauth_router
 from docflow.mcp.router import router as mcp_router
@@ -117,6 +119,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # reconcile → l'émission (enqueue) est pilotée par la config DB, à chaud.
     await seed_events_producer(pool, settings)
     await events_outbox.reconcile(pool)
+    await public_address.reload(pool)
     app.state.pool = pool
     app.state.settings = settings
     worker_task = asyncio.create_task(worker_loop(pool, settings))
@@ -151,8 +154,8 @@ def _custom_openapi() -> dict[str, Any]:
 
     Sans lui, un importeur de contrat (les automates devpod) construit des URLs
     relatives (`/api/workspaces`) qui échouent son anti-SSRF (pas de hostname).
-    La source de l'URL est `effective_base_url` : `public_base_url` si configurée
-    (prod), sinon la base de la requête en cours, X-Forwarded compris, posée par
+    La source de l'URL est `effective_base_url` : l'adresse réglée (environnement ou
+    interface), sinon la base de la requête en cours, X-Forwarded compris, posée par
     `_capture_base_url` (dev / derrière proxy). Jamais codée en dur — chaque
     instance produit son URL.
     Le reste du schéma (lourd) est mis en cache ; seul `servers` est réévalué à
@@ -175,14 +178,14 @@ app.add_middleware(CorrelationMiddleware)
 
 @app.middleware("http")
 async def _capture_base_url(request: Request, call_next: Any) -> Any:
-    """Base URL de la requête, et adresse publique retenue, si non configurées.
+    """Base URL de la requête, et adresse publique retenue, si rien n'est réglé.
 
     Respecte X-Forwarded-Proto/Host (derrière un proxy / Cloudflare). Seule une
     requête passée par le proxy renseigne l'adresse publique que le worker
     d'automation utilise pour `{doc_url}` : cf. `config/base_url.py`.
     """
     settings = getattr(request.app.state, "settings", None)
-    if settings is None or configured_base_url(settings):
+    if settings is None or declared_base_url(settings):
         return await call_next(request)
     token = observe_request(request.headers, request.url.scheme, settings)
     try:
@@ -241,6 +244,7 @@ app.include_router(list_views_router, prefix=_API)
 app.include_router(automations_router, prefix=_API)
 app.include_router(events_router, prefix=_API)
 app.include_router(events_producer_router, prefix=_API)
+app.include_router(instance_router, prefix=_API)
 app.include_router(export_router, prefix=_API)
 app.include_router(views_router, prefix=_API)
 app.include_router(datasets_router, prefix=_API)

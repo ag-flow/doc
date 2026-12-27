@@ -25,6 +25,7 @@
 17. [API publique](#17-api-publique)
 18. [Serveur MCP](#18-serveur-mcp)
 19. [Administration des utilisateurs](#19-administration-des-utilisateurs)
+20. [Adresse publique de l'instance](#20-adresse-publique-de-linstance)
 
 ---
 
@@ -781,3 +782,25 @@ Les documents supportent des réactions (like/dislike) et des commentaires.
 ---
 
 *Document généré depuis les specs et l'implémentation. Dernière mise à jour : 2026-06-28.*
+
+---
+
+## 20. Adresse publique de l'instance
+
+Adresse par laquelle l'instance est jointe de l'extérieur (ex. `https://doc.example.org`). Elle préfixe les liens `{doc_url}` des automates, les liens signés et de dépôt d'artefacts, le retour de connexion Vault, les métadonnées OAuth de la surface MCP et le `servers` du contrat OpenAPI.
+
+Un superadmin la règle depuis **Administration → Adresse publique**. Elle prend effet **sans redémarrage**. Ordre de résolution :
+
+1. `PUBLIC_BASE_URL` (fichier `.env`), prioritaire : la page l'affiche alors en lecture seule ;
+2. le réglage de l'interface ;
+3. à défaut, un repli non garanti : la base de la requête en cours, ou pour les automates la dernière adresse publique vue par le proxy (`X-Forwarded-Host`) ;
+4. sinon aucune : `{doc_url}` part **vide** et le journal le signale (`automation_doc_url_empty`).
+
+Les liens d'artefacts ne suivent que les rangs 1 et 2 : sans adresse réglée, ils restent relatifs. Une adresse locale, l'origine de preview, un chemin ou des identifiants dans l'adresse sont refusés. Chaque changement est journalisé (`public_base_url_changed` : auteur, ancienne et nouvelle valeur).
+
+```
+GET    /api/admin/public-address         ← adresse utilisée, origine, valeur réglée (superadmin)
+POST   /api/admin/public-address/check   ← valide une adresse sans l'enregistrer
+PUT    /api/admin/public-address         ← 422 si invalide, 409 si PUBLIC_BASE_URL est posé
+DELETE /api/admin/public-address         ← efface le réglage
+```

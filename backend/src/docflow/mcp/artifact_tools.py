@@ -15,6 +15,7 @@ from mcp.types import ImageContent, TextContent, Tool
 
 from docflow.artifacts import mockup_base, mutable, render, service, uploads
 from docflow.artifacts.links import build_download_query, build_preview_query
+from docflow.config.base_url import declared_base_url
 from docflow.config.settings import Settings
 from docflow.mcp import errors
 from docflow.mcp.coerce import as_bool as _as_bool
@@ -632,8 +633,8 @@ def _parse_artifact_id(raw: object) -> uuid.UUID | None:
 
 
 def _upload_url(settings: Settings, upload_id: str) -> str:
-    """URL absolue de dépôt PUT (préfixée par public_base_url si configurée)."""
-    base = (settings.public_base_url or "").rstrip("/")
+    """URL absolue de dépôt PUT (préfixée par l'adresse publique si elle est réglée)."""
+    base = declared_base_url(settings) or ""
     return f"{base}/api/uploads/{upload_id}"
 
 
@@ -1016,7 +1017,7 @@ async def handle_get_artifact_link(
         ws_slug, artifact_id, ttl_seconds=ttl, secret=settings.jwt_secret.reveal()
     )
     path = f"{service.artifact_url(ws_slug, artifact_id)}/download?{query}"
-    base = (settings.public_base_url or "").rstrip("/")
+    base = declared_base_url(settings) or ""
     expires_at = int(query.split("&")[0].removeprefix("exp="))
     return _text({"url": f"{base}{path}", "expires_at": expires_at})
 

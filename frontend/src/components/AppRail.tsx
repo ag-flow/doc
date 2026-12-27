@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import {
   NewspaperClipping, SquaresFour, Tag, Stack, FileText, WebhooksLogo, Lightning,
   UserCircle, FileCode, Password, Layout, UsersThree, Key, ShieldCheck, Broadcast,
-  PlugsConnected, Paperclip, SignOut, type Icon,
+  PlugsConnected, Paperclip, Globe, SignOut, type Icon,
 } from '@phosphor-icons/react'
 import { api, clearToken, isSuperAdmin } from '../lib/api'
 
@@ -112,6 +112,7 @@ export function AppRail() {
             <RailItem to="/admin/artifact-types" icon={Paperclip} label="Types d'artefact" />
             <RailItem to="/admin/vault" icon={Key} label="Wallets Vault" />
             <RailItem to="/admin/oidc" icon={ShieldCheck} label="Config OIDC" />
+            <RailItem to="/admin/public-address" icon={Globe} label="Adresse publique" />
             <RailItem to="/admin/events-producer" icon={Broadcast} label="Connexion workflow" />
             <RailItem to="/admin/remote" icon={PlugsConnected} label="Connexions & Sauvegarde" />
           </>

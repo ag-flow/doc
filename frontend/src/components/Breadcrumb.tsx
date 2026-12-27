@@ -17,6 +17,7 @@ const STATIC_LABELS: Record<string, string> = {
   '/admin/users': 'Utilisateurs',
   '/admin/vault': 'Wallets Vault',
   '/admin/oidc': 'Config OIDC',
+  '/admin/public-address': 'Adresse publique',
   '/admin/events-producer': 'Connexion workflow',
   '/admin/remote': 'Connexions & Sauvegarde',
 }

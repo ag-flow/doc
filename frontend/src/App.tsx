@@ -20,6 +20,7 @@ import { DocumentEditor } from './pages/DocumentEditor'
 import { WebhooksAdmin } from './pages/WebhooksAdmin'
 import { OidcAdmin } from './pages/OidcAdmin'
 import { EventsProducerAdmin } from './pages/EventsProducerAdmin'
+import { PublicAddressAdmin } from './pages/PublicAddressAdmin'
 import { VaultAdmin } from './pages/VaultAdmin'
 import { AutomatesPage } from './pages/AutomatesPage'
 import { PrintDocumentPage } from './pages/PrintDocumentPage'
@@ -137,6 +138,14 @@ const router = createBrowserRouter([
     element: (
       <ProtectedRoute>
         <AppLayout><OidcAdmin /></AppLayout>
+      </ProtectedRoute>
+    ),
+  },
+  {
+    path: '/admin/public-address',
+    element: (
+      <ProtectedRoute>
+        <AppLayout><PublicAddressAdmin /></AppLayout>
       </ProtectedRoute>
     ),
   },

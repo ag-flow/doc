@@ -1,6 +1,6 @@
-"""Base URL publique de l'instance quand `public_base_url` n'est pas configurée.
+"""Adresse publique de l'instance : ce qui est réglé, sinon un repli.
 
-Deux besoins, deux sources. Les confondre faisait envoyer `http://localhost:8080`
+Le repli a deux besoins, deux sources. Les confondre faisait envoyer `http://localhost:8080`
 aux destinataires des automates : le healthcheck du conteneur, requête locale
 toutes les 30 s, remplaçait l'adresse publique retenue (bug 8e223a14).
 
@@ -11,8 +11,10 @@ toutes les 30 s, remplaçait l'adresse publique retenue (bug 8e223a14).
   la dernière base PUBLIQUE vue, c'est-à-dire une requête passée par le proxy
   (`X-Forwarded-Host`), hors adresse locale et hors origine de preview.
 
-`public_base_url`, quand elle est renseignée, prime toujours : c'est le réglage
-fiable d'une instance, le reste n'est qu'un repli.
+Une adresse RÉGLÉE prime toujours, dans cet ordre : `public_base_url` (variable
+d'environnement), puis le réglage du superadmin dans l'interface
+(`instance_settings/public_address.py`, qui en tient ici une copie en mémoire). Le reste
+n'est qu'un repli, employé quand rien n'est réglé.
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ log = structlog.get_logger(__name__)
 
 _request_base_url: ContextVar[str | None] = ContextVar("request_base_url", default=None)
 _public_base_url: str | None = None
+_interface_base_url: str | None = None
 
 
 def configured_base_url(settings: object) -> str | None:
@@ -36,9 +39,29 @@ def configured_base_url(settings: object) -> str | None:
     return str(configured).rstrip("/") if configured else None
 
 
+def set_interface_base_url(value: str | None) -> None:
+    """Pose la copie en mémoire du réglage de l'interface (None = non réglée)."""
+    global _interface_base_url
+    _interface_base_url = value
+
+
+def declared_base_url(settings: object) -> str | None:
+    """Adresse RÉGLÉE par un humain (environnement, sinon interface), sans repli.
+
+    Pour ce qui ne doit jamais suivre un en-tête de requête, comme les liens
+    signés, qui portent un jeton.
+    """
+    return configured_base_url(settings) or _interface_base_url
+
+
+def derived_base_url() -> str | None:
+    """Dernière adresse publique vue par le proxy (repli, non garantie)."""
+    return _public_base_url
+
+
 def effective_base_url(settings: object) -> str | None:
-    """Configurée, sinon celle de la requête courante, sinon la dernière publique vue."""
-    return configured_base_url(settings) or _request_base_url.get() or _public_base_url
+    """Réglée, sinon celle de la requête courante, sinon la dernière publique vue."""
+    return declared_base_url(settings) or _request_base_url.get() or _public_base_url
 
 
 def observe_request(headers: Mapping[str, str], scheme: str, settings: object) -> Token[str | None]:
@@ -53,7 +76,7 @@ def observe_request(headers: Mapping[str, str], scheme: str, settings: object) -
             "public_base_url_derived",
             previous=_public_base_url,
             current=base,
-            hint="PUBLIC_BASE_URL absent : les liens des automates suivent cette adresse",
+            hint="aucune adresse réglée : les liens des automates suivent celle-ci",
         )
         _public_base_url = base
     return _request_base_url.set(base)
@@ -88,7 +111,7 @@ def _is_public(headers: Mapping[str, str], settings: object) -> bool:
         return False
     host = _first(forwarded).lower()
     name = _hostname(host)
-    if not name or _is_local(name):
+    if not name or is_local_host(name):
         return False
     preview = getattr(settings, "preview_base_url", None)
     return not (preview and urlsplit(str(preview)).netloc.lower() == host)
@@ -107,10 +130,14 @@ def _hostname(host: str) -> str | None:
         return None
 
 
-def _is_local(name: str) -> bool:
+def is_local_host(name: str) -> bool:
+    """`localhost` et ses sous-domaines, boucle locale, adresse non spécifiée."""
     if name == "localhost" or name.endswith(".localhost"):
         return True
     try:
-        return ipaddress.ip_address(name).is_loopback
+        address = ipaddress.ip_address(name)
     except ValueError:
         return False
+    # `::ffff:127.0.0.1` n'est pas `is_loopback` avant Python 3.13.
+    address = getattr(address, "ipv4_mapped", None) or address
+    return address.is_loopback or address.is_unspecified

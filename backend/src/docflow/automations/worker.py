@@ -15,6 +15,7 @@ from docflow.automations import events_query, precheck
 from docflow.automations.obo_sign import bearer_secret, obo_headers
 from docflow.automations.substitution import render_and_validate, unresolved_variables
 from docflow.config.base_url import effective_base_url
+from docflow.instance_settings import public_address
 from docflow.net.ssrf import SSRFError, validate_public_url
 from docflow.observability import correlation as corr
 
@@ -723,7 +724,7 @@ def _warn_empty_doc_url(automation: asyncpg.Record, settings: object) -> None:
         log.warning(
             "automation_doc_url_empty",
             automation_id=str(automation["id"]),
-            hint="lien vide : régler PUBLIC_BASE_URL, aucune adresse publique connue",
+            hint="lien vide : régler l'adresse publique (page Administration ou PUBLIC_BASE_URL)",
         )
 
 
@@ -870,6 +871,9 @@ async def _purge_events(pool: asyncpg.Pool) -> None:
 
 
 async def tick(pool: asyncpg.Pool, settings: object) -> None:
+    # L'adresse des liens `{doc_url}` peut avoir changé hors de ce processus
+    # (restauration d'une sauvegarde) : relue à chaque tick.
+    await public_address.reload(pool)
     async with pool.acquire() as conn:
         # Ordre d'évaluation : la priorité par workspace (position de la table
         # de liaison). Un automate multi-workspaces est évalué UNE fois par
