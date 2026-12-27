@@ -2,7 +2,8 @@
 
 Le lien dépend de la configuration de l'instance, ou à défaut de la dernière
 adresse publique vue — jamais de la dernière requête reçue. Sans adresse connue,
-le lien part en chemin relatif et le journal le dit.
+le lien part VIDE et le journal le dit : un chemin relatif fait refuser tout le
+document par ragflow (422), un lien vide non.
 """
 
 from __future__ import annotations
@@ -141,10 +142,10 @@ async def test_la_base_configuree_prime_et_ne_double_pas_la_barre(db_pool: async
     assert _SENT == [f"https://doc.example/ws/{slug}/blocs/b/documents/{doc_id}"]
 
 
-async def test_sans_adresse_connue_le_lien_est_relatif_et_le_journal_le_dit(
+async def test_sans_adresse_connue_le_lien_est_vide_et_le_journal_le_dit(
     db_pool: asyncpg.Pool,
 ) -> None:
-    wk, slug, doc_id = await mk_ws_doc(db_pool)
+    wk, _, doc_id = await mk_ws_doc(db_pool)
     automation = await _automation(db_pool, wk)
     _healthcheck()
     await _event(db_pool, wk, doc_id)
@@ -153,8 +154,11 @@ async def test_sans_adresse_connue_le_lien_est_relatif_et_le_journal_le_dit(
     with capture_logs() as journal:
         await worker.run_tick(db_pool, automation, _NotConfigured())
 
-    assert _SENT == [f"/ws/{slug}/blocs/b/documents/{doc_id}"] * 2
-    warnings = [e for e in journal if e.get("event") == "automation_doc_url_relative"]
+    # L'envoi PART (lien vide, corps JSON valide) : l'indexation continue.
+    assert _SENT == ["", ""]
+    assert not [e for e in journal if "unresolved" in e.get("event", "")]
+    warnings = [e for e in journal if e.get("event") == "automation_doc_url_empty"]
     assert len(warnings) == 1, "une ligne par tick, pas une par event"
     assert warnings[0]["log_level"] == "warning"
     assert warnings[0]["automation_id"] == str(automation["id"])
+    assert "PUBLIC_BASE_URL" in warnings[0]["hint"]

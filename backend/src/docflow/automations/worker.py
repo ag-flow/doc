@@ -146,12 +146,13 @@ def _doc_url(
 ) -> str:
     """URL de consultation du document dans docflow.
 
-    Absolue dès qu'une adresse publique est connue (`effective_base_url`), sinon
-    chemin relatif. Vide si les éléments manquent (ex. document supprimé)."""
-    if not (doc_id and ws_slug and block_slug):
+    Absolue, ou VIDE : sans adresse publique connue (`effective_base_url`) comme
+    quand les éléments manquent (ex. document supprimé). Jamais un chemin relatif :
+    ragflow n'accepte que `http(s)://` et refuserait le document ENTIER (422), alors
+    qu'un lien vide laisse l'indexation continuer et garde le lien déjà connu."""
+    if not (base_url and doc_id and ws_slug and block_slug):
         return ""
-    path = f"/ws/{ws_slug}/blocs/{block_slug}/documents/{doc_id}"
-    return f"{base_url.rstrip('/')}{path}" if base_url else path
+    return f"{base_url.rstrip('/')}/ws/{ws_slug}/blocs/{block_slug}/documents/{doc_id}"
 
 
 def _parse_business(raw: Any) -> dict[str, Any]:
@@ -710,8 +711,8 @@ async def _log_deferred(
     )
 
 
-def _warn_relative_doc_url(automation: asyncpg.Record, settings: object) -> None:
-    """Sans adresse publique connue, `{doc_url}` part en chemin relatif : le DIRE.
+def _warn_empty_doc_url(automation: asyncpg.Record, settings: object) -> None:
+    """Sans adresse publique connue, `{doc_url}` part vide : le DIRE.
 
     Jamais une adresse locale à la place (elle partirait au dehors en silence,
     l'appel répondant 202). Une ligne par tick, pas une par event.
@@ -720,9 +721,9 @@ def _warn_relative_doc_url(automation: asyncpg.Record, settings: object) -> None
         return
     if effective_base_url(settings) is None:
         log.warning(
-            "automation_doc_url_relative",
+            "automation_doc_url_empty",
             automation_id=str(automation["id"]),
-            hint="renseigner PUBLIC_BASE_URL ; aucune requête publique reçue depuis le démarrage",
+            hint="lien vide : régler PUBLIC_BASE_URL, aucune adresse publique connue",
         )
 
 
@@ -735,7 +736,7 @@ async def run_tick(pool: asyncpg.Pool, automation: asyncpg.Record, settings: obj
     async with pool.acquire() as conn:
         rows = await _read_batch(conn, automation, codes)
     if rows:
-        _warn_relative_doc_url(automation, settings)
+        _warn_empty_doc_url(automation, settings)
 
     # Le curseur = plus petit seq non traité. On l'avance tant qu'aucun
     # document « chaud » (dans sa fenêtre de debounce) n'est rencontré ;
